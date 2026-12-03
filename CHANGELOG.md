@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- AI 凭据存储层（S1）：`src/utils/secrets_store.py` 用 ctypes 调 Windows DPAPI，加密写 `%APPDATA%\boss-helper\secrets.dat`（取不到 `APPDATA` 回退 `~/.config/boss-helper/`），原子写；文件损坏或换机器解不开一律按「未配置」处理，不抛异常。`load_ai_config()` 改为三层整层取一（环境变量 > 加密存储 > `config.yaml`），新增 `source` 字段；新增 `python -m src.ai config show|set|clear`，`show` 不打印 key
+- AI 调用的错误拆成两类（S2）：`AuthError`（401/403，不重试）与 `RateLimitError`（429/5xx/连接失败，退避重试后抛），400 的报错带上模型名和 base_url；`ai_after_collect` 按三类降级——未配置静默跳过、鉴权失败中止、服务不可用降级，三种都不影响已写好的 `jobs_*.json`
+- AI 配置的四个后端端点（S3）：`GET/PUT /api/ai/config`、`POST /api/ai/test`、`GET /api/ai/models`。`GET` 只回 `has_key` 不回 key；`PUT` 空 key 不覆盖、`clear_key` 才清空、未确认隐私返回 400；探活和拉列表失败都返回 HTTP 200 用 `error_type` 区分，不让前端弹全局错误
 - AI 凭据改为使用者自带（ADR-0005）：三层优先级（环境变量 > DPAPI 加密的 `secrets.dat` > `config.yaml`）、设置弹窗、测试连接拉模型列表、未配置时降级为只采集、401 中止 / 429 重试。设置界面收敛为六个字段（ADR-0006：不做协议 tab、不做多模型、不要名称/图标/高级）。**设置界面尚未实现，先落文档**（`docs/adr/0005-*`、`0006-*`、`docs/subsystems/ai-credentials.md`）
 - 凭据存储层与三层解析落地（ADR-0005 的第一片）：新增 `src/utils/secrets_store.py`，ctypes 调 DPAPI（`CryptProtectData` / `CryptUnprotectData`，`CRYPTPROTECT_UI_FORBIDDEN`）把凭据加密写到 `%APPDATA%\boss-helper\secrets.dat`（取不到 `APPDATA` 回退 `~/.config/boss-helper/`），临时文件 + `os.replace` 原子写；文件坏了 / 换机器解不开 / JSON 坏了都返回 `{}` 按未配置处理，不把 DPAPI 错误码抛给调用方。`load_ai_config()` 改为三层优先级且**整层取一**（不跨层拼 `base_url` 和别家的 key），返回值新增 `source`（`env` / `secrets` / `file` / `none`）、`provider`、`ack_privacy`，原有字段与调用方都不动。新增 CLI `python -m src.ai config show|set|clear`，`show` 只说密钥「已配置 / 未配置」，永不回显密钥本身
 - 主界面标题栏加「投递统计」按钮，新开标签进 `/stats`（统计页是独立页，不进 Vue 单页应用）
