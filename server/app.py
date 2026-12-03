@@ -3,6 +3,7 @@ import asyncio
 import glob
 import importlib
 import json
+import locale
 import pkgutil
 import threading
 import uuid
@@ -828,6 +829,10 @@ _MODELS_UNAVAILABLE = "该服务商不提供模型列表"
 # 报错看起来像 key 错了。用户经常整个复制过来，保存和测试前都先摘掉。
 _CHAT_COMPLETIONS_SUFFIX = "/chat/completions"
 
+# 文件对话框等人操作，不能像 HTTP 那样 15 秒就放弃；但也不能无限等，
+# 否则用户关掉界面后这个子进程会一直挂着。
+_PICK_RESUME_TIMEOUT = 120
+
 
 class AiConfigBody(BaseModel):
     provider: str | None = None
@@ -842,6 +847,28 @@ class AiTestBody(BaseModel):
     base_url: str | None = None
     api_key: str | None = None
     model: str | None = None
+
+
+class AiPromptsBody(BaseModel):
+    """提示词保存：``None`` = 这一半不动（空串是「用户清空了」，会被拒绝）。"""
+    system: str | None = None
+    user: str | None = None
+
+
+class AiPromptsResetBody(BaseModel):
+    part: str = "all"   # system / user / all
+
+
+class ResumeEntry(BaseModel):
+    path: str = ""
+    label: str = ""
+    keywords: list[str] = []
+
+
+class AiResumesBody(BaseModel):
+    """整表覆盖简历库。``default_resume`` 缺省时保留原默认（失效则取第一条）。"""
+    resumes: list[ResumeEntry] = []
+    default_resume: str | None = None
 
 
 def _ai_config_snapshot() -> dict:
@@ -1017,6 +1044,190 @@ def api_ai_models(base_url: str | None = None):
     if not models:
         return {"ok": False, "models": [], "error": _MODELS_UNAVAILABLE}
     return {"ok": True, "models": models}
+
+
+# ── 提示词（默认值在代码里，覆盖在 prompts/*.md）─────────────────────────
+
+@app.get("/api/ai/prompts")
+def api_ai_prompts():
+    """当前**生效**的提示词：有覆盖给覆盖，没有给默认值。
+
+    界面直接把它填进编辑框，所以不能只返回覆盖文件的内容（那会是空字符串）。
+    ``is_custom_*`` 说明这一半是不是被改过，「恢复默认」按钮靠它决定是否可点。
+    """
+    from src.ai import prompts
+    return prompts.snapshot()
+
+
+@app.put("/api/ai/prompts")
+def api_ai_prompts_save(body: AiPromptsBody):
+    """保存提示词。校验不过返回 400 + ``errors``，一个文件都不写。
+
+    占位符校验放在 ``src/ai/prompts.py`` 里（``string.Formatter().parse()``
+    找真实字段名）：缺 ``{resume}`` 或多一个字段，都会在筛选跑到一半时
+    抛 ``KeyError``，报错位置离原因很远。
+    """
+    from src.ai import prompts
+    if body.system is None and body.user is None:
+        return JSONResponse(status_code=400,
+                            content={"ok": False, "errors": ["system 和 user 至少要给一个"]})
+    result = prompts.save_prompts(system=body.system, user=body.user)
+    if not result["ok"]:
+        return JSONResponse(status_code=400, content={"ok": False, "errors": result["errors"]})
+    return {"ok": True, **prompts.snapshot()}
+
+
+@app.post("/api/ai/prompts/reset")
+def api_ai_prompts_reset(body: AiPromptsResetBody | None = None):
+    """恢复默认 = 删掉覆盖文件（不是写一份默认文本进去）。"""
+    from src.ai import prompts
+    part = ((body.part if body else "") or "all").strip()
+    result = prompts.reset_prompts(part)
+    if not result["ok"]:
+        return JSONResponse(status_code=400, content={"ok": False, "errors": result["errors"]})
+    return {"ok": True, "removed": result["removed"], **prompts.snapshot()}
+
+
+# ── 简历库（路径引用，不复制文件）─────────────────────────────────────────
+
+def _resume_rows(ai_cfg: dict) -> tuple[list, str]:
+    """简历库 → 列表行 + 生效的默认标签。``exists`` 每次现查，不缓存。"""
+    entries = [e for e in (ai_cfg.get("resumes") or []) if e.get("path")]
+    labels = [(e.get("label") or "") for e in entries]
+    default = (ai_cfg.get("default_resume") or "").strip()
+    if default not in labels:
+        # 配置里的默认标签不在列表里（删了那条 / 改了名）：与 ResumeLibrary 一致，取第一条
+        default = labels[0] if labels else ""
+    rows = [{
+        "path": e.get("path") or "",
+        "label": e.get("label") or "",
+        "keywords": e.get("keywords") or [],
+        "is_default": (e.get("label") or "") == default,
+        "exists": os.path.exists(e.get("path") or ""),
+    } for e in entries]
+    return rows, default
+
+
+@app.get("/api/ai/resumes")
+def api_ai_resumes():
+    """简历库列表。``exists: false`` 就是路径失效，界面要能看出来。"""
+    rows, default = _resume_rows(_ai_config_snapshot())
+    return {"ok": True, "resumes": rows, "default_resume": default}
+
+
+@app.put("/api/ai/resumes")
+def api_ai_resumes_save(body: AiResumesBody):
+    """整表覆盖简历库，写回 ``config.yaml`` 的 ``ai`` 段。
+
+    不存在的路径**允许保存**（用户常常先录进去再放文件），只是列表里标
+    ``exists: false``。标签重复直接拒绝：标签是路由的键，重复了不知道该用哪份。
+    """
+    from src.config import save_ai_resumes
+    entries = [_dump(e) for e in body.resumes]
+    errors: list[str] = []
+    seen: set[str] = set()
+    for i, entry in enumerate(entries, 1):
+        label = (entry.get("label") or "").strip()
+        path = (entry.get("path") or "").strip()
+        if not path:
+            errors.append(f"第 {i} 条没有填路径")
+            continue
+        label = label or os.path.basename(path)
+        entry["label"], entry["path"] = label, path
+        if label in seen:
+            errors.append(f"标签「{label}」重复了，请改成不同的名字")
+        seen.add(label)
+    if errors:
+        return JSONResponse(status_code=400, content={"ok": False, "errors": errors})
+    if not save_ai_resumes(entries, body.default_resume):
+        return JSONResponse(status_code=500,
+                            content={"ok": False, "error": "写入 config.yaml 失败"})
+    rows, default = _resume_rows(_ai_config_snapshot())
+    return {"ok": True, "resumes": rows, "default_resume": default}
+
+
+# 文件对话框：**不能用 tkinter**。这个接口跑在 FastAPI 的线程池里，tkinter 要求
+# 主线程，跨线程调直接崩。起一次性子进程跑 PowerShell 的 OpenFileDialog，拿 stdout。
+# ``Form.ShowInTaskbar=False + TopMost`` 做父窗口：子进程没有控制台，没有 owner 的
+# 对话框可能开在别的窗口后面，用户会以为按钮没反应。
+_PICK_RESUME_PS = r"""
+# 中文 Windows 的控制台代码页是 GBK，不设成 UTF-8 的话路径里的中文回到 Python
+# 就是乱码，os.path.exists 直接 False（踩过一次：返回的路径明明是存在的文件）。
+try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch {}
+Add-Type -AssemblyName System.Windows.Forms
+$owner = New-Object System.Windows.Forms.Form
+$owner.Text = 'pick'
+$owner.ShowInTaskbar = $false
+$owner.TopMost = $true
+$owner.WindowState = 'Minimized'
+$owner.Show()
+$f = New-Object System.Windows.Forms.OpenFileDialog
+$f.Title = '选择简历文件'
+$f.Filter = 'Markdown/文本|*.md;*.txt|所有文件|*.*'
+$f.CheckFileExists = $true
+# 前缀当哨兵：PowerShell 偶尔会往 stdout 里塞别的行（警告、进度），
+# 只认带前缀的那行，别把警告当路径返回。
+if ($f.ShowDialog($owner) -eq 'OK') { [Console]::Out.Write("PICKED`t" + $f.FileName) }
+$owner.Close()
+"""
+
+_PICK_RESUME_MARK = "PICKED\t"
+
+
+def _decode_console_output(raw: bytes) -> str:
+    """解 PowerShell 的 stdout。
+
+    脚本里已经设了 UTF-8，但换成别的 shell / 受限环境时可能设不上，
+    所以按 UTF-8 → 系统 ANSI 编码兜底，最后一档用替换字符（路径不再可逆，
+    但至少不会抛异常把接口打成 500）。
+    """
+    if not raw:
+        return ""
+    for encoding in ("utf-8-sig", locale.getpreferredencoding(False)):
+        try:
+            return raw.decode(encoding)
+        except (UnicodeDecodeError, LookupError):
+            continue
+    return raw.decode("utf-8", "replace")
+
+
+def parse_pick_resume_output(raw: bytes) -> str:
+    """从 PowerShell 的 stdout 里取回选中的路径；取消 / 空输出返回 ""。"""
+    for line in _decode_console_output(raw).splitlines():
+        if line.startswith(_PICK_RESUME_MARK):
+            return line[len(_PICK_RESUME_MARK):].strip()
+    return ""
+
+
+@app.post("/api/ai/pick-resume")
+def api_ai_pick_resume():
+    """弹 Windows 原生文件对话框选简历，只回路径（不读内容、不复制文件）。
+
+    取消 / 关掉对话框 / 超时都返回 ``{"cancelled": true}``：这是用户的选择，
+    不是错误，别让界面弹红框。
+    """
+    import subprocess
+    import sys
+    if sys.platform != "win32":
+        return {"ok": False, "error": "只有 Windows 支持系统文件对话框，请直接填写路径"}
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        proc = subprocess.run(
+            ["powershell", "-NoProfile", "-STA", "-Command", _PICK_RESUME_PS],
+            capture_output=True, timeout=_PICK_RESUME_TIMEOUT, creationflags=flags,
+        )
+    except subprocess.TimeoutExpired:
+        tracer.entry("app.py:api_ai_pick_resume", "文件对话框超时",
+                     {"timeout": _PICK_RESUME_TIMEOUT}, scope="error")
+        return {"cancelled": True}
+    except OSError as exc:
+        tracer.entry("app.py:api_ai_pick_resume", "起 PowerShell 失败", {"error": str(exc)},
+                     scope="error")
+        return {"ok": False, "error": f"打不开文件对话框：{exc}"}
+    path = parse_pick_resume_output(proc.stdout or b"")
+    if not path:
+        return {"cancelled": True}
+    return {"ok": True, "path": path, "exists": os.path.exists(path)}
 
 
 @app.get("/review")

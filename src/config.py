@@ -356,6 +356,50 @@ def save_start_params(params: dict) -> bool:
         return False
 
 
+def save_ai_resumes(entries: list, default_resume: str | None = None) -> bool:
+    """把简历库写回 ``config.yaml`` 的 ``ai`` 段（其余段原样保留）。
+
+    只动 ``ai.resumes`` / ``ai.default_resume`` 两个键：``ai`` 段里还有凭据、
+    阈值和计时参数，整段重写会把这次没传的键一起抹掉。
+
+    ``path`` 不存在的条目照样保存——用户可能先录进去再去放文件；
+    存不存在是**读的时候**现查（``exists`` 字段），不写进配置，否则配置里
+    又多一份会过期的真相。
+    """
+    try:
+        import yaml
+    except Exception:
+        return False
+    cfg = _read_yaml()
+    ai_cfg = cfg.get("ai")
+    if not isinstance(ai_cfg, dict):
+        ai_cfg = {}
+    rows = []
+    for entry in entries or []:
+        if not isinstance(entry, dict):
+            continue
+        path = str(entry.get("path") or "").strip()
+        if not path:
+            continue
+        rows.append({
+            "label": str(entry.get("label") or "").strip() or os.path.basename(path),
+            "path": path,
+            "keywords": [str(k).strip() for k in (entry.get("keywords") or []) if str(k).strip()],
+        })
+    labels = [row["label"] for row in rows]
+    wanted = (default_resume or "").strip() or str(ai_cfg.get("default_resume") or "").strip()
+    ai_cfg["resumes"] = rows
+    ai_cfg["default_resume"] = wanted if wanted in labels else (labels[0] if labels else "")
+    cfg["ai"] = ai_cfg
+    try:
+        with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+            yaml.safe_dump(cfg, f, allow_unicode=True, sort_keys=False)
+        return True
+    except Exception as e:
+        _dt("save_ai_resumes", "写入 config.yaml 失败", {"error": str(e)}, scope="error")
+        return False
+
+
 # 提供一个便捷函数来获取配置，而不是直接导出静态 CONFIG
 def get_config(browser_type="chrome", platform=None):
     return load_config(browser_type, platform=platform)

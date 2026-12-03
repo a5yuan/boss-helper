@@ -15,9 +15,11 @@ def load_resume(path: str) -> str:
     if not path:
         raise ResumeError("未配置简历路径（ai.resume_path 或 --resume）")
     if not os.path.exists(path):
+        # 说清是「路径失效」而不是「简历内容为空」：这两种情况下模型都筛不出东西，
+        # 但只有一种需要用户去重新选文件。
         raise ResumeError(
-            f"简历文件不存在: {path}\n"
-            "把简历正文（markdown 或纯文本）保存成该文件后再试。"
+            f"简历文件找不到了（路径失效，不是简历内容为空）: {path}\n"
+            "文件可能被移动、改名或删除，请在设置里重新选择简历文件。"
         )
     with open(path, "r", encoding="utf-8") as f:
         text = f.read()
