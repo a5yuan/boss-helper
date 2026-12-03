@@ -6,6 +6,7 @@
 import json
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+from src.ai.client import AuthError, RateLimitError
 from src.ai.resume import resume_digest
 
 SYSTEM_PROMPT = """你是一名资深技术招聘顾问，同时替求职者做岗位初筛。
@@ -122,21 +123,31 @@ def screen_jobs(client, jobs: list, resume_for, limit: int | None = None,
             data = analyze_job(client, job, text)
             data["resume"] = label
             return idx, data, None
+        except (AuthError, RateLimitError):
+            # 这两类不是「这一条岗位的问题」：密钥错了或服务挂了，剩下的岗位
+            # 只会重复同样的失败。往上抛，让 session 决定中止还是降级。
+            raise
         except Exception as exc:  # noqa: BLE001
             return idx, None, str(exc)
 
     with ThreadPoolExecutor(max_workers=max(1, concurrency)) as pool:
         futures = [pool.submit(_run, pair) for pair in enumerate(targets)]
-        for fut in as_completed(futures):
-            idx, data, err = fut.result()
-            done += 1
-            if on_event:
-                title = (targets[idx].get("title") or "?")[:20]
-                if err:
-                    on_event(f"[{done}/{len(targets)}] 失败 {title}: {err}")
-                else:
-                    on_event(f"[{done}/{len(targets)}] {data['score']:>3} 分 "
-                             f"{data['verdict']:<5} [{data.get('resume', '')[:6]}] {title}")
-            results[idx] = {**(data or _blank_result(f"模型调用失败: {err}"))}
+        try:
+            for fut in as_completed(futures):
+                idx, data, err = fut.result()
+                done += 1
+                if on_event:
+                    title = (targets[idx].get("title") or "?")[:20]
+                    if err:
+                        on_event(f"[{done}/{len(targets)}] 失败 {title}: {err}")
+                    else:
+                        on_event(f"[{done}/{len(targets)}] {data['score']:>3} 分 "
+                                 f"{data['verdict']:<5} [{data.get('resume', '')[:6]}] {title}")
+                results[idx] = {**(data or _blank_result(f"模型调用失败: {err}"))}
+        except (AuthError, RateLimitError):
+            # 剩下的没跑的别再发请求，省得白等一轮
+            for f in futures:
+                f.cancel()
+            raise
 
     return results
