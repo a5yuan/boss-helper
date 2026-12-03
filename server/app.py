@@ -11,10 +11,11 @@ import pathlib
 import time
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, Request
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+import requests
 
 import src.adapters
 from src.adapters.registry import create_adapter
@@ -807,6 +808,214 @@ def api_ai_fill_status(task_id: str | None = None):
         return {"ok": 0, "task_id": None, "running": False, "done": 0, "total": 0,
                 "failed": 0, "log": [], "error": "", "finished": False}
     return {"ok": True, **state}
+
+
+# ── AI 配置（凭据 / 测试连接 / 模型列表）─────────────────────────────────
+#
+# 读只走 load_ai_config()（唯一入口，三层优先级在里面），写只进加密存储
+# secrets.dat —— 不在启动时把明文 key 迁走，也不写回 config.yaml（ADR-0005）。
+# **GET 永远不返回 api_key**，只给 has_key：设置页会把响应打进控制台，
+# 回传真 key 的泄露路径太多（docs/subsystems/ai-credentials.md）。
+
+# 测试连接 / 拉模型的超时上限。前端会转圈等这两个请求，
+# 超过 15 秒再回来对用户已经没有意义了，不如直接报「连不上」。
+_AI_HTTP_TIMEOUT = 15
+
+# 拉不到模型列表时统一的提示：前端据此把模型行降级成手填
+_MODELS_UNAVAILABLE = "该服务商不提供模型列表"
+
+# 预设服务商的 base_url 不该带这个后缀（client.py 自己拼），带上会得到 404，
+# 报错看起来像 key 错了。用户经常整个复制过来，保存和测试前都先摘掉。
+_CHAT_COMPLETIONS_SUFFIX = "/chat/completions"
+
+
+class AiConfigBody(BaseModel):
+    provider: str | None = None
+    base_url: str | None = None
+    api_key: str | None = None
+    model: str | None = None
+    ack_privacy: bool | None = None
+    clear_key: bool = False
+
+
+class AiTestBody(BaseModel):
+    base_url: str | None = None
+    api_key: str | None = None
+    model: str | None = None
+
+
+def _ai_config_snapshot() -> dict:
+    """当前生效的 AI 配置。只走 load_ai_config()，不自己读环境变量 / yaml。"""
+    from src.config import load_ai_config
+    return load_ai_config()
+
+
+def _normalize_base_url(url: str | None) -> str:
+    """规整 base_url：去首尾空白、去末尾斜杠、去多余的 ``/chat/completions``。"""
+    value = (url or "").strip()
+    if not value:
+        return ""
+    value = value.rstrip("/")
+    while value.endswith(_CHAT_COMPLETIONS_SUFFIX):
+        value = value[: -len(_CHAT_COMPLETIONS_SUFFIX)].rstrip("/")
+    return value
+
+
+def _ai_headers(api_key: str) -> dict:
+    headers = {"Content-Type": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    return headers
+
+
+def _model_names(data) -> list[str]:
+    """从 ``/models`` 的响应里取模型名。
+
+    认 OpenAI 的 ``{"data": [{"id": ...}]}``，也认 ``{"models": [...]}`` 和纯数组；
+    认不出的形状一律返回空列表（调用方降级成手填，不报错）。
+    """
+    if isinstance(data, dict):
+        rows = data.get("data")
+        if rows is None:
+            rows = data.get("models")
+    else:
+        rows = data
+    if not isinstance(rows, list):
+        return []
+    names = []
+    for row in rows:
+        if isinstance(row, dict):
+            name = str(row.get("id") or row.get("name") or "").strip()
+        elif isinstance(row, str):
+            name = row.strip()
+        else:
+            name = ""
+        if name:
+            names.append(name)
+    return names
+
+
+@app.get("/api/ai/config")
+def api_ai_config():
+    """生效中的 AI 配置。**只回 has_key，绝不回 key 本身**。"""
+    from src.utils import secrets_store
+    cfg = _ai_config_snapshot()
+    return {
+        "provider": cfg.get("provider") or "",
+        "base_url": cfg.get("base_url") or "",
+        "model": cfg.get("model") or "",
+        "has_key": bool(cfg.get("api_key")),
+        "source": cfg.get("source") or "none",
+        "ack_privacy": bool(cfg.get("ack_privacy", False)),
+        "secrets_path": secrets_store.secrets_path(),
+    }
+
+
+@app.put("/api/ai/config")
+def api_ai_config_save(body: AiConfigBody):
+    """保存 AI 配置到加密存储。
+
+    - ``api_key`` 缺省或空串 = **不修改**（表单里 key 位置本来就是空的，
+      不能读成「用户删了 key」）；清空必须走显式 ``clear_key: true``
+    - 其余字段缺省 = 不修改，传空串 = 清空
+    - ``ack_privacy`` 没在这次确认、此前也没确认过 → 400，一个字段都不写
+
+    返回里的 ``source`` 说明这次写进了哪一层（secrets.dat）；生效来源仍以
+    ``GET /api/ai/config`` 为准——环境变量层优先级更高，可能盖过这次写入。
+    """
+    from src.utils import secrets_store
+    cfg = _ai_config_snapshot()
+    if not (bool(body.ack_privacy) or bool(cfg.get("ack_privacy", False))):
+        return JSONResponse(status_code=400,
+                            content={"ok": False, "error": "请先确认隐私说明"})
+
+    changes: dict = {"ack_privacy": True}
+    if body.provider is not None:
+        changes["provider"] = body.provider.strip()
+    if body.base_url is not None:
+        changes["base_url"] = _normalize_base_url(body.base_url)
+    if body.model is not None:
+        changes["model"] = body.model.strip()
+    typed_key = (body.api_key or "").strip()
+    if typed_key:
+        changes["api_key"] = typed_key   # 填了新 key 就以新 key 为准
+    elif body.clear_key:
+        changes["api_key"] = ""          # 只有显式 clear_key 才清空
+
+    # update_secrets 只覆盖传进来的字段，没提的沿用已存的值
+    secrets_store.update_secrets(changes)
+    return {"ok": True, "source": "secrets"}
+
+
+@app.post("/api/ai/test")
+def api_ai_test(body: AiTestBody | None = None):
+    """发一条 ``max_tokens=1`` 的 chat 探活，返回延迟。
+
+    401/403 是密钥问题（前端提示「密钥无效」），连不上 / 超时是网络问题。
+    **两种都返回 HTTP 200**：这是「设置页的一次尝试」，不是服务端故障，
+    用 ``ok`` + ``error_type`` 表达结果，别让前端把 500 当全局错误弹出来。
+    """
+    body = body or AiTestBody()
+    cfg = _ai_config_snapshot()
+    base_url = _normalize_base_url(body.base_url) or _normalize_base_url(cfg.get("base_url"))
+    api_key = (body.api_key or "").strip() or (cfg.get("api_key") or "")
+    model = (body.model or "").strip() or (cfg.get("model") or "")
+    if not base_url:
+        return {"ok": False, "error_type": "config", "error": "请先填写 Base URL"}
+    if not model:
+        return {"ok": False, "error_type": "config", "error": "请先填写模型名"}
+
+    payload = {"model": model, "messages": [{"role": "user", "content": "hi"}],
+               "max_tokens": 1}
+    started = time.perf_counter()
+    try:
+        resp = requests.post(base_url + "/chat/completions", headers=_ai_headers(api_key),
+                             json=payload, timeout=_AI_HTTP_TIMEOUT)
+    except requests.Timeout:
+        return {"ok": False, "error_type": "network",
+                "error": f"连接超时（{_AI_HTTP_TIMEOUT} 秒）"}
+    except requests.RequestException as exc:
+        return {"ok": False, "error_type": "network", "error": f"连不上 {base_url}：{exc}"}
+    latency_ms = int((time.perf_counter() - started) * 1000)
+    if resp.status_code in (401, 403):
+        return {"ok": False, "error_type": "auth", "error": "密钥无效"}
+    if resp.status_code >= 400:
+        # 404 多半是地址多了后缀或模型名不对，把两者带上，否则用户只能猜
+        return {"ok": False, "error_type": "http",
+                "error": f"HTTP {resp.status_code}：{resp.text[:160]}"
+                         f"（模型 {model}，地址 {base_url}）"}
+    return {"ok": True, "latency_ms": latency_ms, "model": model}
+
+
+@app.get("/api/ai/models")
+def api_ai_models(base_url: str | None = None):
+    """拉 ``{base_url}/models``，模型名按字母序返回。
+
+    有些代理不实现 ``/models``（chat 却是好的），所以**拉不到一律返回空数组 +
+    HTTP 200**，让前端把「获取模型」降级成手填，绝不 500。
+
+    只接受 ``base_url`` 覆盖：密钥不进 query string（会留在访问日志和浏览器
+    历史里），也不回传——要用别的 key 请先保存再用当前生效配置拉列表。
+    """
+    cfg = _ai_config_snapshot()
+    target = _normalize_base_url(base_url) or _normalize_base_url(cfg.get("base_url"))
+    if not target:
+        return {"ok": False, "models": [], "error": "请先填写 Base URL"}
+    try:
+        resp = requests.get(target + "/models", headers=_ai_headers(cfg.get("api_key") or ""),
+                            timeout=_AI_HTTP_TIMEOUT)
+    except requests.RequestException:
+        return {"ok": False, "models": [], "error": _MODELS_UNAVAILABLE}
+    if resp.status_code >= 400:
+        return {"ok": False, "models": [], "error": _MODELS_UNAVAILABLE}
+    try:
+        data = resp.json()
+    except Exception:  # noqa: BLE001 - 返回的不是 JSON（HTML 错误页之类）
+        return {"ok": False, "models": [], "error": _MODELS_UNAVAILABLE}
+    models = sorted(set(_model_names(data)))
+    if not models:
+        return {"ok": False, "models": [], "error": _MODELS_UNAVAILABLE}
+    return {"ok": True, "models": models}
 
 
 @app.get("/review")
