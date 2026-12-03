@@ -30,9 +30,18 @@ def ai_after_collect(ctrl, source_path: str | None,
     fill   筛选 + 逐条点沟通并填招呼语（只填不发，但会产生真实沟通记录）
 
     source_path 是本次采集实际写出的文件，不再 glob 最新文件。
+
+    筛选失败按「能不能自动恢复」分三种，共同点是**都不动 jobs_*.json**——
+    它在进入本函数之前就写完了，AI 环节没有资格删改它：
+
+    - AIConfigMissing：还没配模型，不算错误，静默降级成只采集；
+    - AuthError：密钥错了，重试无意义，记 error 日志并中止筛选；
+    - RateLimitError：临时故障，client 已经退避重试过，仍失败则降级成只采集。
     """
+    from src.ai.client import AuthError, RateLimitError
     from src.ai.dispatch import dispatch
-    from src.ai.pipeline import apply_outcomes, build_plan, plan_path_for, save_plan
+    from src.ai.pipeline import (AIConfigMissing, apply_outcomes, build_plan,
+                                 plan_path_for, save_plan)
     from src.config import load_ai_config
 
     cfg = load_ai_config()
@@ -48,6 +57,20 @@ def ai_after_collect(ctrl, source_path: str | None,
 
     try:
         plan = build_plan(target, on_event=ctrl.log)
+    except AIConfigMissing:
+        # 没配模型不是故障：采集已经跑完，跳过筛选就结束，连 error 日志都不打
+        ctrl.log("[AI] 未配置模型，本次只采集不筛选")
+        return
+    except AuthError as exc:
+        # 密钥错了重试也没用，指回设置页；采集结果原样保留
+        tracer.entry("session.py:ai_after_collect", "AI 鉴权失败", {"error": str(exc)}, scope="error")
+        ctrl.log("[AI] 密钥无效或无权访问，筛选已中止（采集结果已保留）", level="error")
+        return
+    except RateLimitError as exc:
+        # client 已经退避重试过 max_retries 次，这里不退让，直接降级
+        tracer.entry("session.py:ai_after_collect", "AI 服务不可用", {"error": str(exc)}, scope="error")
+        ctrl.log("[AI] 模型服务暂时不可用，本次只采集不筛选")
+        return
     except Exception as exc:  # noqa: BLE001
         tracer.entry("session.py:ai_after_collect", "AI 筛选失败", {"error": str(exc)}, scope="error")
         ctrl.log(f"[AI] 筛选失败: {exc}", level="error")

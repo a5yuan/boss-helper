@@ -1,7 +1,15 @@
 """OpenAI 兼容 chat 客户端。
 
 只依赖 requests，不引入 SDK：既能连本地代理（如 magpie），也能连 DeepSeek /
-通义 / OpenAI 官方。配置来自 config.yaml 的 ai 段（见 src.config.load_ai_config）。
+通义 / OpenAI 官方。凭据走三层优先级（环境变量 > 加密存储 > config.yaml），
+统一由 src.config.load_ai_config 解析。
+
+失败分成两类，因为处置完全不同：
+
+- ``AuthError``（401 / 403）：密钥错了，重试只会拿到同样的 401 —— 立刻抛。
+- ``RateLimitError``（429 / 5xx / 连接失败）：临时故障 —— 退避重试后仍失败才抛。
+
+调用方（``server/session.py``）靠这个区分决定「中止筛选」还是「降级只采集」。
 """
 import json
 import threading
@@ -35,6 +43,25 @@ def _llm_semaphore() -> threading.BoundedSemaphore:
 
 class LLMError(Exception):
     """模型调用失败（网络、鉴权、返回格式）。"""
+
+
+class AuthError(LLMError):
+    """密钥无效或无权访问（HTTP 401 / 403）。
+
+    重试只会拿到同样的 401，所以一次都不重试：把用户引到设置页改密钥才有用。
+    """
+
+
+class RateLimitError(LLMError):
+    """限流或服务暂时不可用（HTTP 429 / 5xx / 连接失败）。
+
+    已经按 ``max_retries`` 退避重试过，仍失败才抛给调用方降级。
+    """
+
+
+# 429 是限流，5xx 是服务端临时故障，都值得退避重试；其余 4xx 是请求本身的问题。
+def _is_retryable_status(code: int) -> bool:
+    return code == 429 or code >= 500
 
 
 def extract_json(text: str) -> dict:
@@ -78,9 +105,9 @@ class LLMClient:
                  timeout: float = 90.0, temperature: float = 0.3, max_retries: int = 2,
                  platform: str = "", kind: str = ""):
         if not base_url:
-            raise LLMError("未配置 ai.base_url，请先在 config.yaml 里填写")
+            raise LLMError("未配置 AI：请先在设置里填写 Base URL")
         if not model:
-            raise LLMError("未配置 ai.model")
+            raise LLMError("未配置 AI：请先在设置里选择模型")
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key or ""
         self.model = model
@@ -106,7 +133,14 @@ class LLMClient:
         return h
 
     def _post(self, payload: dict) -> str:
-        last = None
+        """发一次 chat 请求，按状态码决定「立刻失败」还是「退避重试」。
+
+        - 401 / 403 → ``AuthError``，不重试（重试还是 401）
+        - 429 / 5xx / 连接失败 → 退避重试，最多 ``max_retries`` 次，仍失败抛 ``RateLimitError``
+        - 其他 4xx（400 / 404…）→ ``LLMError``。400 大概率是模型名写错，
+          所以消息里带上模型名和 base_url，不然用户只能猜。
+        """
+        last = ""
         for attempt in range(self.max_retries + 1):
             started = time.perf_counter()
             try:
@@ -114,18 +148,35 @@ class LLMClient:
                     resp = requests.post(self.base_url + "/chat/completions",
                                          headers=self._headers(), json=payload,
                                          timeout=self.timeout)
-                if resp.status_code >= 400:
-                    self._record_call(None, time.perf_counter() - started, False)
-                    raise LLMError(f"HTTP {resp.status_code}: {resp.text[:200]}")
-                data = resp.json()
-                self._record_call(data, time.perf_counter() - started, True)
-                return ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
             except requests.RequestException as exc:
-                last = exc
+                # 连不上和 429/5xx 一样属于临时故障，走同一条重试路径
+                last = f"{type(exc).__name__}: {exc}"
                 self._record_call(None, time.perf_counter() - started, False)
                 if attempt < self.max_retries:
                     time.sleep(1.5 * (attempt + 1))
-        raise LLMError(f"请求失败: {last}")
+                continue
+
+            code = resp.status_code
+            if code in (401, 403):
+                self._record_call(None, time.perf_counter() - started, False)
+                raise AuthError(
+                    f"HTTP {code}: 密钥无效或无权访问"
+                    f"（model={self.model} base_url={self.base_url}）")
+            if _is_retryable_status(code):
+                last = f"HTTP {code}: {(resp.text or '')[:200]}"
+                self._record_call(None, time.perf_counter() - started, False)
+                if attempt < self.max_retries:
+                    time.sleep(1.5 * (attempt + 1))
+                continue
+            if code >= 400:
+                self._record_call(None, time.perf_counter() - started, False)
+                raise LLMError(f"HTTP {code}: {(resp.text or '')[:200]}"
+                               f"（model={self.model} base_url={self.base_url}）")
+
+            data = resp.json()
+            self._record_call(data, time.perf_counter() - started, True)
+            return ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+        raise RateLimitError(f"模型服务暂时不可用（已重试 {self.max_retries} 次）: {last}")
 
     def _record_call(self, data, elapsed: float, ok: bool) -> None:
         """写一条 ai_call 事件。
@@ -155,6 +206,9 @@ class LLMClient:
         if json_mode:
             try:
                 return self._post({**payload, "response_format": {"type": "json_object"}})
+            except (AuthError, RateLimitError):
+                # 这两类跟请求体无关，再发一次只会重复同样失败：鉴权错还多烧一次请求
+                raise
             except LLMError as exc:
                 # 部分代理不支持 response_format，退回纯提示词约束
                 if "HTTP 4" not in str(exc):
