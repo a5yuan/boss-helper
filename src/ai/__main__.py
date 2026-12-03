@@ -1,9 +1,10 @@
-"""CLI：python -m src.ai <screen|dispatch|ping|apply-check>
+"""CLI：python -m src.ai <screen|dispatch|ping|apply-check|config>
 
     screen       读 jobs_*.json → 调模型打分 → 写 ai_plan_*.json（不碰浏览器）
     dispatch     读 ai_plan_*.json → 逐条点沟通 + 填招呼语 → 跳聊天页（只填不发）
     apply-check  只读体检投递前置条件，不点任何按钮
     ping         验证模型通道
+    config       查看 / 写入 / 清除 AI 凭据（加密存储，show 不打印密钥）
 """
 import argparse
 import json
@@ -18,6 +19,7 @@ except Exception:
 
 from src.ai.pipeline import apply_outcomes, build_plan, load_plan, plan_path_for, save_plan
 from src.config import load_ai_config
+from src.utils import secrets_store
 
 
 def _print_table(items):
@@ -102,6 +104,79 @@ def cmd_dispatch(args):
     return 0 if stats["failed"] == 0 else 2
 
 
+_SOURCE_HINTS = {
+    "env": "来自环境变量 BOSS_AI_*，界面上不可修改",
+    "secrets": "来自加密存储 secrets.dat（DPAPI，只有本机本账户能解）",
+    "file": "来自 config.yaml（明文），可用 config set 迁移到加密存储",
+    "none": "三层都没有配置，AI 环节会被跳过（采集不受影响）",
+}
+
+
+def cmd_config_show(_args):
+    """打印当前生效的 AI 配置。**永远不打印密钥本身**，只说有没有配。"""
+    cfg = load_ai_config()
+    path = secrets_store.secrets_path()
+    exists = os.path.exists(path)
+    print(f"provider: {cfg['provider'] or '(未配置)'}")
+    print(f"base_url: {cfg['base_url'] or '(未配置)'}")
+    print(f"model: {cfg['model'] or '(未配置)'}")
+    print(f"api_key: {'已配置' if cfg['api_key'] else '未配置'}")
+    print(f"source: {cfg['source']}")
+    print(f"ack_privacy: {'已勾选' if cfg['ack_privacy'] else '未勾选'}")
+    print(f"secrets 文件: {path}（{'存在' if exists else '不存在'}）")
+    hint = _SOURCE_HINTS.get(cfg["source"])
+    if hint:
+        print(f"说明: {hint}")
+    return 0
+
+
+def cmd_config_set(args):
+    """把凭据写进加密存储。只覆盖给了值的字段，没给的保持原样。"""
+    changes = {
+        "provider": args.provider,
+        "base_url": args.base_url,
+        "api_key": args.api_key,
+        "model": args.model,
+    }
+    if args.ack_privacy:
+        changes["ack_privacy"] = True
+    if all(changes[k] is None for k in ("provider", "base_url", "api_key", "model")):
+        print("缺参数：至少给一个 --base-url / --api-key / --model / --provider")
+        print("例如: python -m src.ai config set --base-url https://api.deepseek.com/v1 "
+              "--api-key sk-xxx --model deepseek-chat")
+        return 1
+    base_url = (args.base_url or "").strip()
+    if base_url and not base_url.startswith(("http://", "https://")):
+        print(f"[-] --base-url 要以 http:// 或 https:// 开头，收到的是 {base_url}")
+        return 1
+    try:
+        secrets_store.update_secrets(changes)
+    except Exception as exc:  # 磁盘不可写 / DPAPI 不可用，给中文提示而不是 traceback
+        print(f"[-] 写入加密存储失败：{exc}")
+        return 1
+    cfg = load_ai_config()
+    print(f"[+] 已写入加密存储: {secrets_store.secrets_path()}")
+    print(f"    当前生效来源: {cfg['source']}")
+    if base_url.endswith("/chat/completions"):
+        print("    注意: base_url 末尾不要带 /chat/completions，client.py 会自己拼，带了会 404")
+    if cfg["source"] != "secrets":
+        print("    注意: 环境变量优先级更高，这次写入暂时不会生效")
+    return 0
+
+
+def cmd_config_clear(_args):
+    """删除加密存储，回到下一层配置。"""
+    try:
+        secrets_store.clear_secrets()
+    except Exception as exc:
+        print(f"[-] 删除加密存储失败：{exc}")
+        return 1
+    cfg = load_ai_config()
+    print("[+] 已删除加密存储")
+    print(f"    当前生效来源: {cfg['source']}")
+    return 0
+
+
 def cmd_apply_check(args):
     """只读：连浏览器、读投递状态与按钮，不点击。"""
     from src.ai.apply import connect, readiness
@@ -160,7 +235,28 @@ def main():
     p.add_argument("-b", "--browser", default="chrome", choices=["chrome", "edge"])
     p.set_defaults(fn=cmd_apply_check)
 
+    p = sub.add_parser("config", help="查看 / 写入 / 清除 AI 凭据（加密存储）")
+    csub = p.add_subparsers(dest="config_cmd")
+
+    c = csub.add_parser("show", help="查看当前生效的配置（不打印密钥）")
+    c.set_defaults(fn=cmd_config_show)
+
+    c = csub.add_parser("set", help="写入加密存储（只覆盖给了值的字段）")
+    c.add_argument("--provider", default=None, help="服务商标识，如 deepseek")
+    c.add_argument("--base-url", default=None, help="服务地址，如 https://api.deepseek.com/v1")
+    c.add_argument("--api-key", default=None, help="API 密钥（写入后不回显）")
+    c.add_argument("--model", default=None, help="模型名，如 deepseek-chat")
+    c.add_argument("--ack-privacy", action="store_true",
+                   help="记录已确认「简历摘要会发送给所配服务商」")
+    c.set_defaults(fn=cmd_config_set)
+
+    c = csub.add_parser("clear", help="删除加密存储，回到下一层配置")
+    c.set_defaults(fn=cmd_config_clear)
+
     args = ap.parse_args()
+    if args.cmd == "config" and not args.config_cmd:
+        print("缺子命令：python -m src.ai config show|set|clear")
+        sys.exit(1)
     sys.exit(args.fn(args) or 0)
 
 
