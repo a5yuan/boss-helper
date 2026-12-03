@@ -66,6 +66,10 @@ webui → /api, /ws（HTTP/WS，不 import Python）
 | POST | `/api/ai/greeting` | 保存单条招呼语的编辑；`platform` 同上 |
 | POST | `/api/ai/fill` | 后台线程批量填充（点沟通 + 填字，不发送），返回 `task_id`；`platform` 指定平台，缺省默认平台 |
 | GET | `/api/ai/fill/status` | 批量填充进度与日志；可用 `task_id`，缺省为最近一次 |
+| GET | `/api/ai/config` | 当前生效的 AI 配置：`provider / base_url / model / has_key / source / ack_privacy`。**不返回 key** |
+| PUT | `/api/ai/config` | 保存配置到加密存储；`api_key` 空串=不改，`clear_key: true` 才清空；未确认隐私返回 400 |
+| POST | `/api/ai/test` | 1 token 的 chat 探活，返回 `latency_ms`；401/网络错误仍是 HTTP 200，用 `error_type` 区分 |
+| GET | `/api/ai/models` | 拉服务商的 `/models` 列表；拉不到返回空数组 + HTTP 200，不返 500 |
 | GET / DELETE | `/__debug_log` | 调试日志读写 |
 | GET / POST | `/api/debug/*` | 调试开关、scope、面板 |
 

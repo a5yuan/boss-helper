@@ -67,7 +67,9 @@ def ai_after_collect(ctrl, source_path: str | None,
         ctrl.log("[AI] 密钥无效或无权访问，筛选已中止（采集结果已保留）", level="error")
         return
     except RateLimitError as exc:
-        # client 已经退避重试过 max_retries 次，这里不退让，直接降级
+        # client 已经退避重试过 max_retries 次，这里不退让，直接降级。
+        # 用户日志用 info：降级不是失败，采集是成功的，红色错误会误导。
+        # tracer 仍记 error：它是给排查和异常率统计用的，静默才是真问题。
         tracer.entry("session.py:ai_after_collect", "AI 服务不可用", {"error": str(exc)}, scope="error")
         ctrl.log("[AI] 模型服务暂时不可用，本次只采集不筛选")
         return
