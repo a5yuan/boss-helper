@@ -19,6 +19,35 @@ class PlanError(Exception):
     pass
 
 
+# 没配 AI 时统一用这一句：配置有三层（设置页 / 环境变量 / config.yaml），
+# 指死某一层会把走界面或环境变量的人带到错的地方。
+AI_CONFIG_MISSING = ("未配置 AI：请在设置里填写 Base URL 和模型"
+                     "（也可用环境变量 BOSS_AI_BASE_URL / BOSS_AI_API_KEY）")
+
+
+class AIConfigMissing(PlanError):
+    """AI 凭据 / 模型没配。
+
+    与 ``AuthError`` 的区别：这不是错误，是还没开始配置。重试无意义，
+    但采集本身仍然有效，调用方应当静默降级成「只采集不筛选」。
+    """
+
+
+__all__ = [
+    "AI_CONFIG_MISSING",
+    "AIConfigMissing",
+    "PlanError",
+    "apply_outcomes",
+    "build_plan",
+    "carry_dispatch",
+    "decide_status",
+    "load_jobs",
+    "load_plan",
+    "plan_path_for",
+    "save_plan",
+]
+
+
 def load_jobs(path: str) -> list:
     if not os.path.exists(path):
         raise PlanError(f"采集文件不存在: {path}")
@@ -103,7 +132,7 @@ def build_plan(source_path: str, limit: int | None = None, min_score: int | None
     log = on_event or (lambda msg: None)
     ai_cfg = load_ai_config()
     if not ai_cfg["base_url"] or not ai_cfg["model"]:
-        raise PlanError("未配置 AI：请在 config.yaml 的 ai 段填写 base_url / model（api_key 视服务而定）")
+        raise AIConfigMissing(AI_CONFIG_MISSING)
 
     jobs = load_jobs(source_path)
     targets = jobs[:limit] if limit is not None else jobs
