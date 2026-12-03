@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- AI 凭据改为使用者自带（ADR-0005）：三层优先级（环境变量 > DPAPI 加密的 `secrets.dat` > `config.yaml`）、设置弹窗、测试连接拉模型列表、未配置时降级为只采集、401 中止 / 429 重试。**尚未实现，先落文档**（`docs/adr/0005-*`、`docs/subsystems/ai-credentials.md`）
 - 主界面标题栏加「投递统计」按钮，新开标签进 `/stats`（统计页是独立页，不进 Vue 单页应用）
 - 投递统计页 `/stats`（`server/stats.html`）：静态页，跟 `/review` 一个路子。顶部五个数字（草稿填写数、动作完成率、今日草稿、平均耗时、AI Token），时间区域今天/24小时/7天/30天/全部，平台单选。柱状图（左柱投递量、右柱采集岗位数）、折线图（每桶 token 合计）、日历热力图（按周排行）全部手写 SVG，不引图表库（ADR-0002）。空数据时保留坐标轴和网格只显示「暂无数据」；`drafted` 与 `submitted` 有图例且草稿用虚线描边区分，不只靠颜色（ADR-0003）。支持 `?range=7d&platform=boss` 直接进某个视图
 - 投递统计页 `/stats` 与聚合接口 `GET /api/stats?range=today|24h|7d|30d|all&platform=all|boss|zhaopin`：顶部五个数字（草稿填写数、动作完成率、今日草稿、平均耗时、AI Token）、按区间分桶的柱状图数据、token 趋势数据、日历热力图。分桶在服务端做完，前端只画图；`today`/`24h` 按小时分桶，其余按天

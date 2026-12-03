@@ -37,6 +37,7 @@ AI agent实习生岗位」这类顺带招实习生的说法，或 `不招`、`�
 - **LLM 只读文本**：发给模型的只有岗位字段和简历文本，不带 cookie、不带 securityId。
 - **按方向选简历**：`ai.resumes` 配多份简历 + 关键词，按「标题 3 / 技能 2 / JD 1」打分选一份；
   平局或零命中走 `default_resume`。计划里每条都记 `resume` 字段，方便事后核对。
+- **凭据从哪来**：三层优先级（环境变量 > 加密存储 > `config.yaml`），见 [`ai-credentials.md`](./ai-credentials.md) 与 ADR-0005。没配 AI 时采集照跑，只是跳过本流程。
 - **不进仓库的密钥**：`ai.api_key` 只写在 `config.yaml`（已 gitignore）或环境变量 `BOSS_AI_API_KEY`。
 - **计划先落盘再执行**：`dispatch` 只读 plan 文件，不重新调模型；人不改计划就不执行。
 - **节奏可配**：`ai.fill_gap_min` / `ai.fill_gap_max`（默认 5~10s）控制条间隔，
