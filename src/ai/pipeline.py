@@ -9,7 +9,8 @@ from datetime import datetime
 
 from src.ai.client import LLMClient
 from src.ai.exclude import check_job, exclusion_result
-from src.ai.resume import ResumeLibrary, load_resume
+from src.ai.prompts import prompt_fingerprint
+from src.ai.resume import ResumeError, ResumeLibrary, load_resume
 from src.ai.screen import screen_jobs
 from src.config import load_ai_config, platform_of_output_file
 from src.storage import events
@@ -111,6 +112,39 @@ def _resume_hash(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
 
 
+def usable_resumes(ai_cfg: dict, log=None) -> list:
+    """挑出路径真实存在的简历条目；失效的记日志并跳过。
+
+    路径被挪走 / 删掉（用户整理简历目录）时不能静默按空简历筛：那样每条岗位
+    都会判成 skip，而界面看到的只是「今天没什么合适的」。宁可整体报错。
+    """
+    entries = [e for e in (ai_cfg.get("resumes") or []) if e.get("path")]
+    usable, missing = [], []
+    for entry in entries:
+        (usable if os.path.exists(entry["path"]) else missing).append(entry)
+    if log:
+        for entry in missing:
+            log(f"[!] 简历「{entry.get('label') or entry['path']}」路径失效，已跳过: {entry['path']}")
+    if entries and not usable:
+        raise ResumeError(
+            "简历库里的路径全部失效，请重新选择简历文件：\n"
+            + "\n".join(f"  - {e.get('label') or ''} {e['path']}" for e in missing)
+        )
+    return usable
+
+
+def _cache_hit(old: dict, source_path: str, resume_hash: str,
+               prompt_hash: str, model: str) -> bool:
+    """四者全等才复用旧计划：采集文件 + 简历指纹 + 提示词指纹 + 模型。
+
+    少比任何一个，用户的改动就会「看起来没生效」——提示词和模型尤其难排查。
+    """
+    return (old.get("source_file") == os.path.basename(source_path)
+            and old.get("resume_hash") == resume_hash
+            and old.get("prompt_hash") == prompt_hash
+            and old.get("model") == model)
+
+
 def _split_cached(items: list):
     """旧计划拆两份：执行记录全量保留，模型判定只复用非预筛的。
 
@@ -138,6 +172,8 @@ def build_plan(source_path: str, limit: int | None = None, min_score: int | None
     targets = jobs[:limit] if limit is not None else jobs
     min_score = ai_cfg["min_score"] if min_score is None else min_score
     out_path = plan_path_for(source_path)
+    prompt_hash = prompt_fingerprint()
+    model = ai_cfg["model"]
 
     # ---- 简历来源 ----
     if resume_path:
@@ -148,20 +184,24 @@ def build_plan(source_path: str, limit: int | None = None, min_score: int | None
             return "自定义", single_text
         log("[*] 使用指定简历: " + os.path.basename(resume_path))
     else:
-        library = ResumeLibrary.from_config(ai_cfg)
+        # 路径失效的条目先剔除：拿空文本去筛只会把每条岗位都判成 skip
+        usable = usable_resumes(ai_cfg, log)
+        library = ResumeLibrary.from_config({**ai_cfg, "resumes": usable})
         resume_hash = library.digest()
         resume_for = library.pick
         log("[*] 简历库: " + " / ".join(library.labels()))
 
-    # ---- 复用已有计划 ----
+    # ---- 复用已有计划：采集文件 + 简历指纹 + 提示词指纹 + 模型，四者全等 ----
     old_items = {}
     cached = {}
     if os.path.exists(out_path) and not force:
         try:
             old = json.load(open(out_path, "r", encoding="utf-8"))
-            if old.get("resume_hash") == resume_hash and old.get("source_file") == os.path.basename(source_path):
+            if _cache_hit(old, source_path, resume_hash, prompt_hash, model):
                 old_items, cached = _split_cached(old.get("items", []))
                 log(f"[*] 读到旧计划 {len(cached)} 条")
+            else:
+                log("[*] 旧计划不复用（采集文件 / 简历 / 提示词 / 模型有变化），全部重算")
         except Exception:
             old_items = {}
             cached = {}
@@ -247,8 +287,9 @@ def build_plan(source_path: str, limit: int | None = None, min_score: int | None
     plan = {
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "source_file": os.path.basename(source_path),
-        "model": ai_cfg["model"],
+        "model": model,
         "resume_hash": resume_hash,
+        "prompt_hash": prompt_hash,
         "min_score": min_score,
         "summary": {
             "total": len(items),
