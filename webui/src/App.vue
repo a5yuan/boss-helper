@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from "vue";
+import { ref, onMounted, onBeforeUnmount } from "vue";
 import { useEngine } from "@/stores/engine";
 import { useTheme } from "@/ui/theme";
 import ConfigPanel from "@/components/ConfigPanel.vue";
@@ -10,11 +10,21 @@ import LogConsole from "@/components/LogConsole.vue";
 import ResultTable from "@/components/ResultTable";
 import ActionDialog from "@/components/ActionDialog.vue";
 import OnboardingTour from "@/components/OnboardingTour.vue";
+import SettingsDialog from "@/components/SettingsDialog.vue";
 
 const engine = useEngine();
 const { mode, toggle } = useTheme();
 const tab = ref<"logs" | "results">("logs");
 const showTour = ref(false);
+// 设置弹窗由顶栏齿轮 / ControlBar 打开；状态放这里，弹窗自己是纯受控的
+const showSettings = ref(false);
+
+function onKeydown(e: KeyboardEvent) {
+  if (e.key === "Escape" && showSettings.value) {
+    e.stopPropagation();
+    showSettings.value = false;
+  }
+}
 
 // 投递统计是独立页（跟 /review 一样由 FastAPI 直接吐 HTML），新开标签过去
 function openStats() {
@@ -82,6 +92,11 @@ onMounted(async () => {
   if (completed !== "true" && !engine.params.onboarding_completed) {
     showTour.value = true;
   }
+  window.addEventListener("keydown", onKeydown);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener("keydown", onKeydown);
 });
 </script>
 
@@ -122,6 +137,30 @@ onMounted(async () => {
         @click="openStats"
       >
         投递统计
+      </button>
+      <button
+        class="w-8 h-8 rounded-full border border-bg-border text-fg-muted hover:text-fg hover:bg-bg-raised transition-colors flex items-center justify-center shrink-0"
+        title="设置"
+        aria-label="设置"
+        @click="showSettings = true"
+      >
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="15"
+          height="15"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <circle cx="12" cy="12" r="3" />
+          <path
+            d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"
+          />
+        </svg>
       </button>
       <button
         class="text-[12px] px-3 py-1.5 rounded-full border border-bg-border text-fg-muted hover:text-fg transition-colors"
@@ -165,7 +204,7 @@ onMounted(async () => {
             :class="engine.isFullscreen ? 'p-1.5 gap-0' : 'p-4 gap-4'"
           >
             <TaskTabs v-if="!engine.isFullscreen" />
-            <ControlBar v-if="!engine.isFullscreen" v-model:tab="tab" />
+            <ControlBar v-if="!engine.isFullscreen" v-model:tab="tab" @open-settings="showSettings = true" />
 
             <div class="flex-1 min-h-0 flex flex-col">
               <LogConsole v-show="tab === 'logs'" />
@@ -177,6 +216,7 @@ onMounted(async () => {
     </main>
 
     <ActionDialog />
+    <SettingsDialog v-model="showSettings" />
     <OnboardingTour v-model="showTour" @update:tab="tab = $event" />
   </div>
 </template>
