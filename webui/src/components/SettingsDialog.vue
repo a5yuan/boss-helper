@@ -51,6 +51,15 @@ const emit = defineEmits<{
 const providerOpts = providerOptions();
 
 // ---- 表单状态 ----
+// 三块内容都塞进一个滚动区时，第一节会占满可视高度，用户发现不了下面还有
+// 简历和提示词（实测内容 1577px、视口 500px）。改成分组切换。
+const activeTab = ref<"model" | "resume" | "prompt">("model");
+const tabs: { key: "model" | "resume" | "prompt"; label: string }[] = [
+  { key: "model", label: "AI 模型" },
+  { key: "resume", label: "简历" },
+  { key: "prompt", label: "提示词" },
+];
+
 const loading = ref(false);
 const saving = ref(false);
 const testing = ref(false);
@@ -573,9 +582,26 @@ function close() {
     width="38rem"
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <div class="space-y-5 max-h-[72vh] overflow-y-auto pr-1">
+    <div class="flex gap-1 mb-4">
+      <button
+        v-for="t in tabs"
+        :key="t.key"
+        type="button"
+        class="px-3 py-1 rounded-md text-xs transition-colors"
+        :class="
+          activeTab === t.key
+            ? 'bg-brand text-bg-base font-medium'
+            : 'text-fg-muted hover:text-fg'
+        "
+        @click="activeTab = t.key"
+      >
+        {{ t.label }}
+      </button>
+    </div>
+
+    <div class="max-h-[72vh] overflow-y-auto pr-1">
       <!-- ── 1. AI 模型 ───────────────────────────────────────────── -->
-      <section class="space-y-4">
+      <section v-show="activeTab === 'model'" class="space-y-4">
         <h3 class="text-sm font-semibold text-fg">AI 模型</h3>
 
         <p v-if="loadError" class="text-xs text-rose-500">{{ loadError }}</p>
@@ -755,10 +781,8 @@ function close() {
         </div>
       </section>
 
-      <div class="border-t border-bg-border"></div>
-
       <!-- ── 2. 简历 ─────────────────────────────────────────────── -->
-      <section class="space-y-2">
+      <section v-show="activeTab === 'resume'" class="space-y-2">
         <div class="flex items-baseline justify-between gap-2">
           <h3 class="text-sm font-semibold text-fg">简历</h3>
           <span class="text-[11px] text-fg-subtle">按关键词选参考简历，只存路径不复制文件</span>
@@ -862,10 +886,8 @@ function close() {
         </ul>
       </section>
 
-      <div class="border-t border-bg-border"></div>
-
       <!-- ── 3. 提示词 ───────────────────────────────────────────── -->
-      <section class="space-y-3">
+      <section v-show="activeTab === 'prompt'" class="space-y-3">
         <div class="flex items-baseline justify-between gap-2">
           <h3 class="text-sm font-semibold text-fg">提示词</h3>
           <span class="text-[11px] text-fg-subtle">改动会让已筛岗位重新计算</span>
