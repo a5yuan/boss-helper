@@ -17,9 +17,17 @@ try:
 except Exception:
     pass
 
-from src.ai.pipeline import apply_outcomes, build_plan, load_plan, plan_path_for, save_plan
+from src.ai.pipeline import (AI_CONFIG_MISSING, AIConfigMissing, apply_outcomes,
+                            build_plan, load_plan, plan_path_for, save_plan)
 from src.config import load_ai_config
 from src.utils import secrets_store
+
+
+def _print_config_missing() -> int:
+    """未配置 AI 时的统一出口：一句中文提示，不吐 traceback。"""
+    print(f"[-] {AI_CONFIG_MISSING}")
+    print("    采集结果不受影响，可以直接去设置里填好再回来。")
+    return 1
 
 
 def _print_table(items):
@@ -36,10 +44,20 @@ def cmd_ping(_args):
     print(f"base_url: {cfg['base_url'] or '(未配置)'}")
     print(f"model:    {cfg['model'] or '(未配置)'}")
     print(f"api_key:  {'已配置' if cfg['api_key'] else '(空)'}")
-    from src.ai.client import LLMClient
+    if not cfg["base_url"] or not cfg["model"]:
+        return _print_config_missing()
+    from src.ai.client import AuthError, LLMClient, RateLimitError
     client = LLMClient.from_config()
-    reply = client.chat([{"role": "user", "content": "只回复两个字：收到"}], max_tokens=20)
+    try:
+        reply = client.chat([{"role": "user", "content": "只回复两个字：收到"}], max_tokens=20)
+    except AuthError as exc:
+        print(f"[-] 密钥无效或无权访问，请在设置里换一把 key。{exc}")
+        return 1
+    except RateLimitError as exc:
+        print(f"[-] 模型服务暂时不可用（已重试仍失败），稍后再试。{exc}")
+        return 1
     print(f"回复: {reply.strip()[:40]}")
+    return 0
 
 
 def _print_exclusions(items):
@@ -52,8 +70,11 @@ def _print_exclusions(items):
 
 
 def cmd_screen(args):
-    plan = build_plan(args.file, limit=args.limit, min_score=args.min_score,
-                      force=args.force, on_event=print, resume_path=args.resume)
+    try:
+        plan = build_plan(args.file, limit=args.limit, min_score=args.min_score,
+                          force=args.force, on_event=print, resume_path=args.resume)
+    except AIConfigMissing:
+        return _print_config_missing()
     _print_table(plan["items"])
     _print_exclusions(plan["items"])
     s = plan["summary"]
@@ -257,7 +278,12 @@ def main():
     if args.cmd == "config" and not args.config_cmd:
         print("缺子命令：python -m src.ai config show|set|clear")
         sys.exit(1)
-    sys.exit(args.fn(args) or 0)
+    try:
+        rc = args.fn(args)
+    except AIConfigMissing:
+        # 兜底：任何子命令走到「没配 AI」都只打一句中文提示，不吐 traceback
+        rc = _print_config_missing()
+    sys.exit(rc or 0)
 
 
 if __name__ == "__main__":

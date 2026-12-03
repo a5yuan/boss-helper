@@ -44,6 +44,10 @@ AI agent实习生岗位」这类顺带招实习生的说法，或 `不招`、`�
   `ai.fill_settle`（默认 2s）控制填完到切下一条的等待；CLI 用 `--gap-min/--gap-max` 覆盖。
   单条实际耗时 ≈ 页面加载 4s + 点击 1s + 填字 0.5s + settle + 间隔。
 - **失败不中断**：单条失败计入 `failed`，继续下一条；全部结束后仍要跳到聊天页。
+- **筛选失败分两类**：单条岗位的模型失败（格式不对、HTTP 400）只把那条记成 skip；
+  但 `AuthError`（401/403）和 `RateLimitError`（429/5xx/连接失败）是整轮的问题，
+  `screen_jobs` 必须往上抛，由 `server/session.py:ai_after_collect` 决定中止还是降级。
+  三类降级（未配置 / 鉴权失败 / 服务不可用）都**不许动 `jobs_*.json`**——它在进 AI 环节之前就写完了。
 - **投前看活跃度**：点「立即沟通」之前先读详情页 `.job-boss-info` 的活跃描述
   （`刚刚活跃 / 在线 / N天前活跃 / N月前活跃`），超过 `ai.max_inactive_days`（默认 3 天）
   直接跳过——对方看不到，还可能被自动回复筛掉。读不出来时放行并记日志。
@@ -98,6 +102,7 @@ apply:
 
 ```
 src.ai.pipeline → src.ai.client, src.ai.screen, src.ai.exclude, src.ai.dispatch, src.config
+src.ai.screen → src.ai.client（只为认 AuthError / RateLimitError，不自己发请求）
 src.ai.dispatch → src.adapters.boss, src.core.browser, src.core.js_loader, src.runtime, src.tracking, src.focus_lock
 src.ai.apply → src.adapters.*, src.config, src.core.browser, src.tracking, src.utils.audit
 src.ai.* 不得 import server.*；API 层在 server.app 里调用它们
