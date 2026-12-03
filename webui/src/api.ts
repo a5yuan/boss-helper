@@ -1,3 +1,5 @@
+import type { PromptsPayload, ResumesPayload } from "./utils/aiContentConfig";
+
 export interface EngineConfig {
   browser_path: string;
   profile_dir: string;
@@ -107,6 +109,99 @@ export interface AiModelsResult {
   ok: boolean;
   models: string[];
   error?: string;
+}
+
+// ---- 简历库与提示词（设置弹窗的另外两组）----
+
+/** 简历库的一行。`exists` 由服务端现查，false 说明路径失效，界面要能看出来。 */
+export interface AiResumeRow {
+  path: string;
+  label: string;
+  keywords: string[];
+  is_default: boolean;
+  exists: boolean;
+}
+
+export interface AiResumesResult {
+  ok: boolean;
+  resumes: AiResumeRow[];
+  /** 生效的默认简历**标签**（不是下标、不是路径） */
+  default_resume: string;
+}
+
+/** 提示词当前的生效状态。`system` / `user` 已含默认值，可直接填进编辑框。 */
+export interface AiPromptsSnapshot {
+  system: string;
+  user: string;
+  is_custom_system: boolean;
+  is_custom_user: boolean;
+  /** 代码里的默认值，「恢复默认」比对用 */
+  defaults: { system: string; user: string };
+  /** 用户模板里真实用到的占位符（`string.Formatter().parse()` 算出来的） */
+  placeholders: string[];
+  /** 进计划缓存键用；界面上只做展示，不参与判断 */
+  fingerprint: string;
+}
+
+export type AiPromptPart = "system" | "user" | "all";
+
+/** `POST /api/ai/pick-resume` 的结果：选中给路径，取消 / 超时给 `cancelled`。 */
+export interface PickResumeResult {
+  ok?: boolean;
+  path?: string;
+  exists?: boolean;
+  cancelled?: boolean;
+  error?: string;
+}
+
+/**
+ * 后端一次返回多条校验错误（缺占位符、标签重复）时抛这个。
+ *
+ * `errors` 是后端数组原样，界面必须逐条列出来——只显示第一条的话，用户改完
+ * `{resume}` 保存又失败，才知道还缺 `score` / `verdict`，来回好几轮。
+ */
+export class AiValidationError extends Error {
+  errors: string[];
+
+  constructor(errors: string[]) {
+    super(errors[0] || "保存失败");
+    this.name = "AiValidationError";
+    this.errors = errors;
+  }
+}
+
+/** 把响应里的错误文案收集成数组：后端自定义的 errors、FastAPI 的 detail、单个 error。 */
+export function extractErrors(data: any): string[] {
+  if (!data) return [];
+  if (Array.isArray(data.errors)) {
+    return data.errors.map((e: any) => String(e ?? "").trim()).filter(Boolean);
+  }
+  if (Array.isArray(data.detail)) {
+    return data.detail
+      .map((d: any) => String(d?.msg ?? d ?? "").trim())
+      .filter(Boolean);
+  }
+  if (typeof data.error === "string" && data.error.trim()) return [data.error.trim()];
+  if (typeof data.detail === "string" && data.detail.trim()) return [data.detail.trim()];
+  return [];
+}
+
+/**
+ * 同 `jsonFetchWithReason`，但 400 的 `errors` 数组**原样**挂到异常上再抛。
+ * 保存简历 / 提示词走这条路：短信要一条不少地摆给用户看。
+ */
+async function jsonFetchErrors<T>(url: string, options?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    headers: { "Content-Type": "application/json" },
+    ...options,
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    const errors = extractErrors(data);
+    if (errors.length) throw new AiValidationError(errors);
+    throw new Error(`${res.status} ${res.statusText}`);
+  }
+  return data as T;
 }
 
 async function jsonFetch<T>(url: string, options?: RequestInit): Promise<T> {
@@ -239,4 +334,68 @@ export const api = {
       "/api/ai/models" +
         (baseUrl ? `?base_url=${encodeURIComponent(baseUrl)}` : "")
     ),
+
+  // ---- 提示词（系统提示词 + 用户模板）----
+
+  /** 当前**生效**的提示词（默认或覆盖），直接填编辑框。 */
+  getAiPrompts: () => jsonFetch<AiPromptsSnapshot>("/api/ai/prompts"),
+
+  /**
+   * 保存提示词，只发改过的那一半（`undefined` = 这一半不动）。
+   * 占位符校验不过时后端回 400 + `errors`，这里抛 `AiValidationError`，界面逐条显示。
+   */
+  saveAiPrompts: (payload: PromptsPayload) =>
+    jsonFetchErrors<{ ok: boolean } & AiPromptsSnapshot>("/api/ai/prompts", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+
+  /** 恢复默认 = 让后端删掉覆盖文件（不是写一份默认文本进去）。 */
+  resetAiPrompts: (part: AiPromptPart) =>
+    jsonFetchErrors<{ ok: boolean; removed: string[] } & AiPromptsSnapshot>(
+      "/api/ai/prompts/reset",
+      { method: "POST", body: JSON.stringify({ part }) }
+    ),
+
+  // ---- 简历库（路径引用，不复制文件）----
+
+  getAiResumes: () => jsonFetch<AiResumesResult>("/api/ai/resumes"),
+
+  /** 整表覆盖。不存在的路径**允许保存**（用户常常先录进去再放文件），只是列表标 `exists:false`。 */
+  saveAiResumes: (payload: ResumesPayload) =>
+    jsonFetchErrors<AiResumesResult>("/api/ai/resumes", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+
+  /**
+   * 弹 Windows 系统文件对话框选简历，只回路径。
+   *
+   * 后端会**阻塞**到用户关掉对话框（硬超时 120 秒），所以客户端多留 5 秒兜底：
+   * 请求要是永远不返回，按钮会一直卡在「等待选择…」。超时抛出明确文案，
+   * 既不能静默当成取消，也不能让界面没反应。
+   */
+  pickResumeFile: async (): Promise<PickResumeResult> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), PICK_RESUME_TIMEOUT_MS);
+    try {
+      return await jsonFetchErrors<PickResumeResult>("/api/ai/pick-resume", {
+        method: "POST",
+        signal: controller.signal,
+      });
+    } catch (e) {
+      if ((e as Error)?.name === "AbortError") {
+        throw new Error(PICK_RESUME_TIMEOUT_HINT);
+      }
+      throw e;
+    } finally {
+      clearTimeout(timer);
+    }
+  },
 };
+
+/** 后端硬超时 120 秒，客户端等 125 秒再判死，正常情况下都是后端先回。 */
+export const PICK_RESUME_TIMEOUT_MS = 125_000;
+
+/** 超时提示：说清楚「等的是谁、等了多久、现在算什么结果」。 */
+export const PICK_RESUME_TIMEOUT_HINT = "等了 120 秒没选，已取消";
