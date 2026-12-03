@@ -18,7 +18,11 @@ import {
 } from "@/utils/aiProviders";
 
 const props = defineProps<{ modelValue: boolean }>();
-const emit = defineEmits<{ (e: "update:modelValue", v: boolean): void }>();
+const emit = defineEmits<{
+  (e: "update:modelValue", v: boolean): void;
+  /** 保存成功（PUT 成功即算，不论弹窗是否关掉）。App 据此重拉 AI 来源，提示条自动消失 */
+  (e: "saved"): void;
+}>();
 
 const providerOpts = providerOptions();
 
@@ -244,6 +248,8 @@ async function save() {
     await api.saveAiConfig(buildPayload());
     // 就地刷新来源徽标，不关弹窗——用户能立刻确认「现在是加密存储了」
     await loadConfig();
+    // 外层关心的是「现在配上了没有」，跟徽标刷新的成败无关
+    emit("saved");
   } catch (e) {
     // 后端的 400 原文（如「请先确认隐私说明」）原样显示
     errorMsg.value = (e as Error).message;

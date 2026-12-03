@@ -39,11 +39,20 @@ humanize:
   step_break: [8.0, 18.0]      # 休息时长范围（秒）
 
 # ===== AI 筛选与招呼语 =====
-# 任意 OpenAI 兼容服务（本地代理 / DeepSeek / 通义 / OpenAI 均可）
+# 任意 OpenAI 兼容服务（本地代理 / DeepSeek / 通义 / OpenAI / 本地 Ollama 均可）
+#
+# 凭据（provider / base_url / api_key / model）三层优先级，整层取一，不跨层拼：
+#   1. 环境变量 BOSS_AI_BASE_URL / BOSS_AI_API_KEY / BOSS_AI_MODEL（最高，界面改不了）
+#   2. 界面「齿轮 → 设置」保存的那份：DPAPI 加密在 %APPDATA%\boss-helper\secrets.dat
+#   3. 本文件的 ai 段（最低，明文）
+# 平时建议走界面填（加密、不进仓库、不会误截图）；填过之后这里的凭据就不再生效，
+# 想让它生效必须清掉界面那份：python -m src.ai config clear
+#
+# 三层都没有时：采集照跑，只是不筛选、不生成招呼语，主界面顶部会提示未配置。
 ai:
-  enabled: false
+  enabled: false               # 目前不参与判断：筛选跑不跑由 auto_after_collect 和凭据是否齐全决定
   base_url: ""                 # 例: http://127.0.0.1:3425/v1 或 https://api.deepseek.com/v1
-  api_key: ""                  # 也可用环境变量 BOSS_AI_API_KEY
+  api_key: ""                  # 可以留空：本地 Ollama / 不需要密钥的代理就是这样。明文，别提交
   model: ""                    # 例: deepseek/deepseek-v4-pro
   timeout: 90
   temperature: 0.3
