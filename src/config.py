@@ -2,6 +2,8 @@ import os
 import shutil
 import sys
 
+from src.utils import secrets_store
+
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_DIR = os.path.dirname(SCRIPT_DIR)
 
@@ -382,20 +384,115 @@ def load_apply_config() -> dict:
     }
 
 
-def load_ai_config() -> dict:
-    """AI 筛选 / 招呼语配置。密钥优先取 config.yaml 的 ai.api_key，其次环境变量。
+# ── AI 凭据三层解析 ────────────────────────────────────────────────────────────
+#
+# 优先级：环境变量 BOSS_AI_* > DPAPI 加密的 secrets.dat > config.yaml 的 ai 段。
+# **整层取一**：命中哪一层就整层用它的 provider/base_url/api_key/model，
+# 不跨层拼装——把别家的 base_url 和这家的 key 拼在一起，那个组合没人验证过。
+# 决策见 docs/adr/0005-user-supplied-ai-credentials.md。
 
-    config.yaml 已 gitignore，密钥不会进仓库；打包分发时用 BOSS_AI_API_KEY 注入。
+# 一层里要一起取的凭据字段
+_AI_LAYER_FIELDS = ("provider", "base_url", "api_key", "model")
+
+# 一层里这些字段全空 = 这一层不存在
+_AI_CREDENTIAL_FIELDS = ("base_url", "api_key", "model")
+
+
+def _ai_env_layer() -> dict | None:
+    """环境变量层。``BOSS_AI_*`` 一个都没设时这一层不存在（返回 None）。
+
+    环境变量没有 provider 这个概念，那一项留空由界面兜底。
+    """
+    layer = {
+        "provider": "",
+        "base_url": (os.environ.get("BOSS_AI_BASE_URL") or "").strip(),
+        "api_key": (os.environ.get("BOSS_AI_API_KEY") or "").strip(),
+        "model": (os.environ.get("BOSS_AI_MODEL") or "").strip(),
+    }
+    if not any(layer[k] for k in _AI_CREDENTIAL_FIELDS):
+        return None
+    layer["ack_privacy"] = False
+    return layer
+
+
+def _ai_secrets_layer() -> dict | None:
+    """加密存储层。文件不存在 / 解不开 → 这一层不存在（等于没配，不是错误）。"""
+    data = secrets_store.load_secrets()
+    layer = {
+        "provider": str(data.get("provider") or "").strip(),
+        "base_url": str(data.get("base_url") or "").strip(),
+        "api_key": str(data.get("api_key") or "").strip(),
+        "model": str(data.get("model") or "").strip(),
+    }
+    if not any(layer[k] for k in _AI_CREDENTIAL_FIELDS):
+        return None
+    layer["ack_privacy"] = bool(data.get("ack_privacy", False))
+    return layer
+
+
+def _ai_file_layer(raw: dict) -> dict | None:
+    """config.yaml 的 ``ai`` 段（明文）。凭据三项全空时这一层不存在。"""
+    layer = {
+        "provider": str(raw.get("provider") or "").strip(),
+        "base_url": str(raw.get("base_url") or "").strip(),
+        "api_key": str(raw.get("api_key") or "").strip(),
+        "model": str(raw.get("model") or "").strip(),
+    }
+    if not any(layer[k] for k in _AI_CREDENTIAL_FIELDS):
+        return None
+    layer["ack_privacy"] = bool(raw.get("ack_privacy", False))
+    return layer
+
+
+def resolve_ai_credentials(raw: dict | None = None) -> tuple[dict, str]:
+    """三层取一，返回 ``(凭据字段, 来源)``；来源取 env / secrets / file / none。
+
+    ``raw`` 是 config.yaml 的 ``ai`` 段（调用方已经读好了就传进来，省一次 IO）。
+    """
+    if raw is None:
+        raw = (_read_yaml().get("ai") or {})
+    if not isinstance(raw, dict):
+        raw = {}
+    for source, layer in (("env", _ai_env_layer()),
+                          ("secrets", _ai_secrets_layer()),
+                          ("file", _ai_file_layer(raw))):
+        if layer:
+            return layer, source
+    empty = {k: "" for k in _AI_LAYER_FIELDS}
+    empty["ack_privacy"] = False
+    return empty, "none"
+
+
+def load_ai_config() -> dict:
+    """AI 筛选 / 招呼语配置。
+
+    密钥走三层优先级：环境变量 ``BOSS_AI_*`` > 加密的 ``secrets.dat`` >
+    ``config.yaml`` 的 ``ai`` 段，整层取一不交叉拼装。返回值里的 ``source``
+    说明这次用的是哪一层（``env`` / ``secrets`` / ``file`` / ``none``），
+    界面靠它决定显示什么，排查「为什么我的 key 没生效」也靠它。
+
+    凭据以外的字段（timeout、简历库、筛选阈值…）仍从 config.yaml 读，与来源无关。
     """
     raw = (_read_yaml().get("ai") or {})
+    if not isinstance(raw, dict):
+        raw = {}
+    layer, source = resolve_ai_credentials(raw)
+    if source in ("file", "none"):
+        # 加密存储没被用上时才可能有线索：文件坏了 / 换机器解不开
+        reason = secrets_store.last_error()
+        if reason:
+            _dt("load_ai_config", "加密存储不可用，已降级", {"reason": reason}, scope="error")
     resume_path = raw.get("resume_path") or os.path.join(PROJECT_DIR, "resume.md")
     if not os.path.isabs(resume_path):
         resume_path = os.path.join(PROJECT_DIR, resume_path)
     return {
         "enabled": bool(raw.get("enabled", False)),
-        "base_url": raw.get("base_url") or os.environ.get("BOSS_AI_BASE_URL", ""),
-        "api_key": raw.get("api_key") or os.environ.get("BOSS_AI_API_KEY", ""),
-        "model": raw.get("model") or os.environ.get("BOSS_AI_MODEL", ""),
+        "provider": layer["provider"],
+        "base_url": layer["base_url"],
+        "api_key": layer["api_key"],
+        "model": layer["model"],
+        "ack_privacy": layer["ack_privacy"],
+        "source": source,
         "timeout": float(raw.get("timeout", 90)),
         "temperature": float(raw.get("temperature", 0.3)),
         "concurrency": int(raw.get("concurrency", 4)),
