@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- 未配置 AI 时的顶部提示条（S5）：`GET /api/ai/config` 的 `source === "none"` 时，主界面顶栏下方挂一条「未配置 AI 模型，本次只采集不筛选　去配置」。点「去配置」直接开设置弹窗（复用同一个 `showSettings`），弹窗保存成功后重拉一次来源，提示条自动消失；可手动关闭且**不持久化**（下次启动仍提醒），采集运行中也照常显示。视觉复用公告条的条形样式——把色条 / 底色 / 图标 / 关闭按钮抽成共用外壳 `NoticeBar.vue`，`AnnouncementBar.vue` 一并改用，避免两处各写一份颜色
+- 设置弹窗（S4）：顶栏齿轮 / 控制栏齿轮打开，六个字段（服务商、Base URL、API 密钥、模型、测试连接、隐私确认）。密钥永不回显，来源徽标区分「环境变量 / 加密存储 / `config.yaml`（明文，可一键迁移到加密存储）」；`/models` 拉不到时降级为手填；保存成功留在弹窗里并就地刷新徽标，不关窗
+- 凭据三层优先级对用户可见（S5）：README 新增「配置自己的模型（可选）」一节（三种配法 + 环境变量 > 加密存储 > `config.yaml` 的优先级表 + 隐私说明 + `secrets.dat` 换机器解不开）；`使用说明.txt` 补一段非技术用户的操作路径（齿轮 → 选服务商 → 贴 key → 填模型 → 测试连接 → 保存）；`config.example.yaml` 的 `ai` 段注释改写成三层说明，并说明 key 可以留空（本地 Ollama 不需要）
 - AI 凭据存储层（S1）：`src/utils/secrets_store.py` 用 ctypes 调 Windows DPAPI，加密写 `%APPDATA%\boss-helper\secrets.dat`（取不到 `APPDATA` 回退 `~/.config/boss-helper/`），原子写；文件损坏或换机器解不开一律按「未配置」处理，不抛异常。`load_ai_config()` 改为三层整层取一（环境变量 > 加密存储 > `config.yaml`），新增 `source` 字段；新增 `python -m src.ai config show|set|clear`，`show` 不打印 key
 - AI 调用的错误拆成两类（S2）：`AuthError`（401/403，不重试）与 `RateLimitError`（429/5xx/连接失败，退避重试后抛），400 的报错带上模型名和 base_url；`ai_after_collect` 按三类降级——未配置静默跳过、鉴权失败中止、服务不可用降级，三种都不影响已写好的 `jobs_*.json`
 - AI 配置的四个后端端点（S3）：`GET/PUT /api/ai/config`、`POST /api/ai/test`、`GET /api/ai/models`。`GET` 只回 `has_key` 不回 key；`PUT` 空 key 不覆盖、`clear_key` 才清空、未确认隐私返回 400；探活和拉列表失败都返回 HTTP 200 用 `error_type` 区分，不让前端弹全局错误

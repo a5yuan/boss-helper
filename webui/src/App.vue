@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount } from "vue";
+import { computed, ref, onMounted, onBeforeUnmount } from "vue";
 import { useEngine } from "@/stores/engine";
 import { useTheme } from "@/ui/theme";
+import { api, type AiConfig } from "@/api";
 import ConfigPanel from "@/components/ConfigPanel.vue";
 import CollapsedConfigPanel from "@/components/CollapsedConfigPanel.vue";
 import ControlBar from "@/components/ControlBar.vue";
@@ -11,6 +12,7 @@ import ResultTable from "@/components/ResultTable";
 import ActionDialog from "@/components/ActionDialog.vue";
 import OnboardingTour from "@/components/OnboardingTour.vue";
 import SettingsDialog from "@/components/SettingsDialog.vue";
+import AiConfigBar from "@/components/AiConfigBar.vue";
 
 const engine = useEngine();
 const { mode, toggle } = useTheme();
@@ -18,6 +20,24 @@ const tab = ref<"logs" | "results">("logs");
 const showTour = ref(false);
 // 设置弹窗由顶栏齿轮 / ControlBar 打开；状态放这里，弹窗自己是纯受控的
 const showSettings = ref(false);
+
+// 生效中的 AI 凭据来源。null = 还没读到（或后端是老版本没这个端点），此时不提示
+const aiSource = ref<AiConfig["source"] | null>(null);
+// 手动关掉提示条只当次有效：不写 localStorage，下次启动还想提醒
+const aiNoticeDismissed = ref(false);
+
+const showAiNotice = computed(
+  () => aiSource.value === "none" && !aiNoticeDismissed.value
+);
+
+async function refreshAiSource() {
+  try {
+    aiSource.value = (await api.getAiConfig()).source;
+  } catch {
+    // 读不到就闭嘴：提示条不该因为一次网络抖动就跳出来
+    aiSource.value = null;
+  }
+}
 
 function onKeydown(e: KeyboardEvent) {
   if (e.key === "Escape" && showSettings.value) {
@@ -86,6 +106,7 @@ onMounted(async () => {
   await engine.loadConfig();
   await engine.loadPlatforms();
   engine.connectWs();
+  void refreshAiSource();
   leftPanelWidth.value = getDefaultWidthPx();
   
   const completed = localStorage.getItem("boss-helper:onboarding-completed");
@@ -176,6 +197,13 @@ onBeforeUnmount(() => {
       </span>
     </header>
 
+    <!-- 未配置 AI（三层都没有）：采集照跑，但要让人知道这次没有筛选 -->
+    <AiConfigBar
+      v-if="showAiNotice && !engine.isFullscreen"
+      @open-settings="showSettings = true"
+      @dismiss="aiNoticeDismissed = true"
+    />
+
     <main class="flex-1 min-h-0 overflow-hidden">
       <div id="main-split-container" class="flex h-full w-full">
         <!-- 左侧配置面板 -->
@@ -216,7 +244,8 @@ onBeforeUnmount(() => {
     </main>
 
     <ActionDialog />
-    <SettingsDialog v-model="showSettings" />
+    <!-- 保存成功后重拉来源：三层都没配 → 配上了，提示条自动消失 -->
+    <SettingsDialog v-model="showSettings" @saved="refreshAiSource" />
     <OnboardingTour v-model="showTour" @update:tab="tab = $event" />
   </div>
 </template>

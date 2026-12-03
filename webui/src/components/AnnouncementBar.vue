@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, computed } from "vue";
+import { ref } from "vue";
+import NoticeBar from "./NoticeBar.vue";
 
 export interface Announcement {
   id: string;
@@ -21,31 +22,6 @@ const emit = defineEmits<{
 
 const expanded = ref(false);
 
-// 根据 level 确定样式
-const levelConfig = computed(() => {
-  const configs = {
-    info: {
-      bg: "bg-blue-100 dark:bg-blue-900/40",
-      border: "border-blue-500",
-      icon: "🔵",
-      text: "text-blue-700 dark:text-blue-300",
-    },
-    warning: {
-      bg: "bg-yellow-100 dark:bg-yellow-900/40",
-      border: "border-yellow-500",
-      icon: "⚠️",
-      text: "text-yellow-700 dark:text-yellow-300",
-    },
-    important: {
-      bg: "bg-red-100 dark:bg-red-900/40",
-      border: "border-red-500",
-      icon: "🚨",
-      text: "text-red-700 dark:text-red-300",
-    },
-  };
-  return configs[props.announcement.level] || configs.info;
-});
-
 // 格式化时间
 function formatDate(dateStr: string) {
   try {
@@ -64,25 +40,16 @@ function formatDate(dateStr: string) {
 </script>
 
 <template>
-  <div
-    class="announcement-bar flex items-start gap-3 px-4 py-3 border-l-4 transition-all duration-300"
-    :class="[levelConfig.bg, levelConfig.border]"
-  >
-    <!-- 图标 -->
-    <span class="text-lg mt-0.5 shrink-0">{{ levelConfig.icon }}</span>
-
-    <!-- 内容区 -->
-    <div class="flex-1 min-w-0">
+  <!-- 色条 / 底色 / 图标 / 关闭按钮都来自 NoticeBar，这里只写公告自己的内容 -->
+  <NoticeBar :level="props.announcement.level" @dismiss="emit('dismiss')">
+    <template #default="{ text: titleColor }">
       <!-- 标题行 -->
       <button
         class="w-full flex items-center justify-between gap-2 text-left"
         @click="expanded = !expanded"
       >
         <div class="flex items-center gap-2">
-          <h3
-            class="font-medium text-sm"
-            :class="levelConfig.text"
-          >
+          <h3 class="font-medium text-sm" :class="titleColor">
             {{ announcement.title }}
           </h3>
           <span
@@ -101,18 +68,12 @@ function formatDate(dateStr: string) {
       </button>
 
       <!-- 摘要（收起时） -->
-      <p
-        v-if="!expanded"
-        class="mt-1 text-xs text-fg-subtle line-clamp-1"
-      >
+      <p v-if="!expanded" class="mt-1 text-xs text-fg-subtle line-clamp-1">
         {{ announcement.content.replace(/[#*`]/g, "").slice(0, 100) }}...
       </p>
 
       <!-- 展开详情 -->
-      <div
-        v-if="expanded"
-        class="mt-2 text-xs text-fg-muted space-y-2"
-      >
+      <div v-if="expanded" class="mt-2 text-xs text-fg-muted space-y-2">
         <!-- 格式化的时间 -->
         <p class="text-[10px] opacity-60">
           发布时间: {{ formatDate(announcement.created_at) }}
@@ -124,17 +85,8 @@ function formatDate(dateStr: string) {
           </template>
         </div>
       </div>
-    </div>
-
-    <!-- 关闭按钮 -->
-    <button
-      class="shrink-0 w-6 h-6 rounded-full flex items-center justify-center text-fg-subtle hover:text-fg hover:bg-bg-raised transition-colors"
-      title="关闭公告"
-      @click="emit('dismiss')"
-    >
-      ✕
-    </button>
-  </div>
+    </template>
+  </NoticeBar>
 </template>
 
 <style scoped>
