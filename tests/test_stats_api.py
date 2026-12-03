@@ -16,6 +16,15 @@ def _ev(ts, event="apply", platform="boss", **fields):
 NOW = datetime(2026, 11, 25, 15, 30, 0)
 
 
+def _recent(hours_ago: int) -> str:
+    """api_stats 用的是真实 ``datetime.now()``，事件时间不能写死某个日期。
+
+    写死的话，过了那天事件就落到 7 天窗口外，``submitted`` 会变成 0——
+    断言本身没问题，是数据过期了。
+    """
+    return (datetime.now() - timedelta(hours=hours_ago)).strftime("%Y-%m-%dT%H:%M:%S")
+
+
 class TestWindow(unittest.TestCase):
     def test_today_buckets_by_hour(self):
         since, gran, keys = window("today", NOW)
@@ -254,8 +263,8 @@ class TestAggregate(unittest.TestCase):
 class TestStatsApi(unittest.TestCase):
     def test_api_returns_aggregated_shape(self):
         rows = [
-            _ev("2026-11-25T10:00:00", status="submitted", platform="boss"),
-            _ev("2026-11-25T11:00:00", status="drafted", platform="boss"),
+            _ev(_recent(2), status="submitted", platform="boss"),
+            _ev(_recent(1), status="drafted", platform="boss"),
         ]
         with mock.patch("src.storage.events.load", return_value=rows):
             res = server_app.api_stats(range="7d", platform="all")
@@ -279,8 +288,8 @@ class TestStatsApi(unittest.TestCase):
 
     def test_api_platform_filter(self):
         rows = [
-            _ev("2026-11-25T10:00:00", status="submitted", platform="boss"),
-            _ev("2026-11-25T11:00:00", status="submitted", platform="zhaopin"),
+            _ev(_recent(2), status="submitted", platform="boss"),
+            _ev(_recent(1), status="submitted", platform="zhaopin"),
         ]
         with mock.patch("src.storage.events.load", return_value=rows):
             res = server_app.api_stats(range="7d", platform="zhaopin")
