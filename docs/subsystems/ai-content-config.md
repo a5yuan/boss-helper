@@ -39,6 +39,8 @@ webui SettingsDialog       → 只经 server API
 | `src/ai/resume.py` / `ResumeLibrary` | 简历列表读取与指纹 |
 | `server/app.py` | `/api/ai/resumes`、`/api/ai/pick-resume`、`/api/ai/prompts` 等 |
 
+> 设置弹窗现在有三组：AI 模型（六行，见 ADR-0006）、简历、提示词。三组各自保存、互不影响；底部只有「关闭」，不要做成一个「全都存」的按钮。
+
 ## 接口约定
 
 | 方法 | 路径 | 说明 |
