@@ -940,7 +940,8 @@ def api_ai_config_save(body: AiConfigBody):
     if typed_key:
         changes["api_key"] = typed_key   # 填了新 key 就以新 key 为准
     elif body.clear_key:
-        changes["api_key"] = ""          # 只有显式 clear_key 才清空
+        # 只有显式 clear_key 才清空。界面不给入口（ADR-0006），通道留给 CLI 和以后的程序化调用，别当死代码删
+        changes["api_key"] = ""
 
     # update_secrets 只覆盖传进来的字段，没提的沿用已存的值
     secrets_store.update_secrets(changes)
