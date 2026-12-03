@@ -46,6 +46,8 @@ secrets_store ✗→ 不依赖 src/ai、server、requests
 |---|---|---|
 | GET | `/api/ai/config` | 返回 `{provider, base_url, model, has_key, source, ack_privacy}`。**永远不返回 key 本身**，只返回是否已配置 |
 | PUT | `/api/ai/config` | 保存；`api_key` 为空表示「不修改」而非「清空」，清空要走显式 `clear_key: true` |
+
+> `clear_key` 目前只有 CLI 在用，界面故意不给入口（ADR-0006 只有六个字段）。**它不是死代码，别删**：以后要多套配置或团队部署时需要程序化清空。
 | POST | `/api/ai/test` | 发一条 1 token 的 chat 请求，返回 `{ok, latency_ms, error_type}` |
 | GET | `/api/ai/models` | 拉 `/models` 列表，失败返回空数组而不是 500 |
 
