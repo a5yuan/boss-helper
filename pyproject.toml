@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "boss-helper"
-version = "0.2.0"
+version = "0.2.2"
 description = "Manual-mode browser helper for zhipin.com (read current page only)"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -23,6 +23,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# 桌面窗口（pywebview）。纯 CLI 用不到，所以没放进主依赖。
+gui = [
+    "pywebview>=4.4.1",
+]
 build = [
     "pyinstaller>=6.0",
 ]
@@ -31,4 +35,6 @@ build = [
 packages = {find = {where = ["."]}}
 
 [project.urls]
-"Homepage" = "https://github.com/yourusername/boss"
+Homepage = "https://github.com/a5yuan/boss-helper"
+Repository = "https://github.com/a5yuan/boss-helper"
+Issues = "https://github.com/a5yuan/boss-helper/issues"

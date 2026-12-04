@@ -78,3 +78,10 @@ data/
 work/
 # 用户自定义的提示词覆盖
 prompts/
+
+# 个人协作痕迹（本地保留，不进公开仓库）
+CLAUDE.md
+LESSONS.md
+skills-lock.json
+# 崩溃转储
+*.stackdump

@@ -34,6 +34,23 @@ BOSS-Helper 是一个轻量级工具，支持 **桌面可视化窗口 (pywebview
 
 ---
 
+## 使用边界（请先读）
+
+这个工具能做的事和不能做的事，先说清楚，避免误用：
+
+| 它做什么 | 它不做什么 |
+|---|---|
+| 读取你浏览器里**已经渲染出来**的岗位卡片 | 不向 zhipin.com 发任何 HTTP 请求 |
+| 用你自己的模型 API 给岗位打分、写招呼语 | 不自动发送任何消息 |
+| 把招呼语填进聊天输入框，**留给你自己按发送** | 不绕过验证码、不做账号多开、不改前端脚本 |
+| 按你设定的间隔逐条操作，节奏由你控制 | 不做无人值守的批量投递 |
+
+**风险由使用者承担**：自动化操作任何招聘平台都可能触发风控。请控制频率、只用自己真实登录的账号、遵守平台服务条款与你所在地的法律。作者不对账号受限、数据丢失或任何间接损失负责（见 [LEGAL.md](LEGAL.md)）。
+
+**不要**把本工具用于群发骚扰、虚假简历、或任何以欺骗招聘方为目的的场景。
+
+---
+
 ## 快速开始
 
 ### 桌面 GUI 模式
@@ -47,18 +64,28 @@ BOSS-Helper 是一个轻量级工具，支持 **桌面可视化窗口 (pywebview
 
 ```powershell
 # 1. 克隆代码仓库
-git clone https://github.com/qinquan-ai/boss_helper.git
+git clone https://github.com/a5yuan/boss-helper.git
 cd boss-helper
 
-# 2. 安装基础依赖
+# 2. 建虚拟环境（可选但强烈建议）
+python -m venv .venv
+.venv\Scripts\activate
+
+# 3. 安装 Python 依赖
 pip install -r requirements.txt
 
-# 3. 安装 GUI 界面依赖
-pip install "boss-helper[gui]"
+# 4. 构建前端（必须有 Node.js；产物不进仓库）
+cd webui
+npm install
+cd ..
 
-# 4. 启动可视化程序
-python run_gui.py
+# 5. 启动（会自动构建一次前端，然后开窗口）
+python run_gui.py --build
 ```
+
+> **第一次跑必须带 `--build`**，或者先手动 `cd webui && npm install && npm run build`。
+> 前端产物（`server/static/`）不在仓库里，缺了它窗口会打开但**一片空白**，且不会报错。
+> 之后日常启动双击 `启动.bat` 即可。
 
 ### 纯命令行 CLI 模式
 
