@@ -19,6 +19,7 @@ import threading
 import time
 import urllib.request
 
+
 # ============================================================================
 # exe 启动期 stdout/stderr 重定向
 # ============================================================================
@@ -48,7 +49,7 @@ def _setup_log_redirect():
         sys.stderr.reconfigure(line_buffering=True) if hasattr(sys.stderr, "reconfigure") else None
         print(f"[startup] pid={os.getpid()} argv={sys.argv} cwd={os.getcwd()} executable={sys.executable}")
         print(f"[startup] frozen={getattr(sys, 'frozen', False)} __file__={__file__}")
-    except Exception as e:
+    except Exception:
         # 兜底：重定向失败也不要让启动挂掉
         pass
 
@@ -56,7 +57,8 @@ _setup_log_redirect()
 
 # 版本号（必须放在 uvicorn 之前，让启动日志第一行就能看到）
 try:
-    from src import __version__ as _APP_VERSION, APP_NAME as _APP_NAME  # noqa: E402
+    from src import APP_NAME as _APP_NAME
+    from src import __version__ as _APP_VERSION  # noqa: E402
 except Exception:
     _APP_VERSION = "0.0.0"
     _APP_NAME = "BOSS直聘助手"
@@ -396,7 +398,7 @@ def _build_frontend():
         shutil.rmtree(static_dir)
     dist_src = os.path.join(webui_dir, "dist")
     shutil.copytree(dist_src, static_dir)
-    print(f"[+] 前端已构建到 server/static/")
+    print("[+] 前端已构建到 server/static/")
 
 
 def main():
@@ -483,7 +485,7 @@ def _main_impl():
         print(f"[*] {mode} 模式：后端 {backend_port}")
 
     if no_window:
-        print(f"[+] 服务器模式已就绪（无桌面窗口）")
+        print("[+] 服务器模式已就绪（无桌面窗口）")
         if is_dev:
             print(f"    ➜  前端 Dev 地址: {url}")
             print(f"    ➜  后端 API 地址: http://{HOST}:{backend_port}")

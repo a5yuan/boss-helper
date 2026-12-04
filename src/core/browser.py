@@ -1,10 +1,12 @@
-import os
-import time
-import subprocess
-import requests
-import random
 import json
+import os
+import random
+import subprocess
+import time
+
+import requests
 import websocket
+
 from src.config import CONFIG
 
 

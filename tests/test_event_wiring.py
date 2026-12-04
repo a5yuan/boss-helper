@@ -348,6 +348,7 @@ class TestDraftedIsNotSubmitted(unittest.TestCase):
 
     def test_dispatch_source_never_records_submitted(self):
         import inspect
+
         from src.ai import dispatch as dispatch_mod
         src = inspect.getsource(dispatch_mod.dispatch)
         self.assertIn('status="drafted"', src)

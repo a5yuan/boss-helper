@@ -12,11 +12,11 @@ from datetime import datetime
 import requests
 
 from src.adapters.boss import BossAdapter
+from src.ai.activity import is_offline, parse_active_days
 from src.config import get_config, load_ai_config
 from src.core.browser import BrowserManager
 from src.core.js_loader import load_js
 from src.focus_lock import foreground
-from src.ai.activity import is_offline, parse_active_days
 from src.runtime import get_runtime
 from src.storage import events
 from src.tracking import track_key

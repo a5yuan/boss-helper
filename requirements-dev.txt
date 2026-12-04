@@ -1,0 +1,10 @@
+# 开发/CI 依赖（不含运行时依赖，运行时见 requirements.txt）
+#
+# 安装：pip install -r requirements.txt -r requirements-dev.txt
+
+# 静态检查。只开 E9/F/I 一档，见 pyproject.toml 的 [tool.ruff]
+ruff>=0.6
+
+# 测试框架用的是标准库 unittest，不需要 pytest：
+#   python -m unittest discover -s tests
+# 前端探针用 node --test（Node 18+），见 tests/test_js_probes.py

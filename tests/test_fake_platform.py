@@ -11,8 +11,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-from src.collector import run_collection
 from src.adapters import registry
+from src.collector import run_collection
 
 # 记录本模块导入时已经注册的适配器：并发用例可能先跑并触发自动发现，
 # 但「假平台不是测试手工注册的」这个判据仍然成立。

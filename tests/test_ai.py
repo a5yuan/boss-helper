@@ -89,6 +89,7 @@ class TestResumeLibrary(unittest.TestCase):
     def _lib(self):
         import os
         import tempfile
+
         from src.ai.resume import ResumeLibrary
 
         td = tempfile.mkdtemp()

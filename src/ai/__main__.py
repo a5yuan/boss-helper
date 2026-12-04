@@ -17,8 +17,15 @@ try:
 except Exception:
     pass
 
-from src.ai.pipeline import (AI_CONFIG_MISSING, AIConfigMissing, apply_outcomes,
-                            build_plan, load_plan, plan_path_for, save_plan)
+from src.ai.pipeline import (
+    AI_CONFIG_MISSING,
+    AIConfigMissing,
+    apply_outcomes,
+    build_plan,
+    load_plan,
+    plan_path_for,
+    save_plan,
+)
 from src.config import load_ai_config
 from src.utils import secrets_store
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 import ctypes
 from ctypes import wintypes
 
+
 # ─── FlashWindowEx ────────────────────────────────────────────────────────────
 class FLASHWINFO(ctypes.Structure):
     _fields_ = [

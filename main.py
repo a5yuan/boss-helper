@@ -18,8 +18,8 @@
     4. 零额外负载：数据从用户当前页面解析，不额外消耗目标服务器任何接口资源。
 """
 import argparse
-import sys
 import os
+import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 

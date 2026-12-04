@@ -7,7 +7,6 @@ import json
 import os
 import tempfile
 import unittest
-
 from unittest import mock
 
 from src.tracking import Tracker, TrackingError, track_key

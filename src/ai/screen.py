@@ -6,7 +6,6 @@
 提示词默认值在 ``src/ai/prompts.py``，这里只取生效版本（用户可在
 ``prompts/`` 下覆盖）。常量不在这里留副本——两份默认值迟早会走岔。
 """
-import json
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from src.ai.client import AuthError, RateLimitError
