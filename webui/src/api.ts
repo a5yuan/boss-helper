@@ -6,6 +6,8 @@ export interface EngineConfig {
   output_dir: string;
   humanize: Record<string, any>;
   running: boolean;
+  /** config.yaml 解析失败的原因；正常为 null */
+  config_error?: string | null;
 }
 
 export interface PlatformInfo {

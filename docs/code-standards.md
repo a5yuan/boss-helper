@@ -57,6 +57,12 @@ src/*  →  server.tracer（只在函数内延迟 import）
 - **新增代码**不要用裸 `except:`；至少 `except Exception` 并记录 tracer。既有裸 `except` 不在顺手重构范围内。
 - API 层失败返回 `{"ok": False, "error": "..."}`，不要把异常直接抛给前端。
 - 采集线程的异常必须写进 tracer 和 `GuiController.log(level="error")`；GUI 模式没有控制台，否则没有任何线索。
+- **吞掉的异常不许改变别人对事实的判断**（ADR-0008）。判断标准：下游或用户会不会因此得出错误结论。
+  - 对用户和下游都不可见（关连接、清临时文件）→ 可以静默；
+  - 是正常流程的一部分（轮询等 readyState）→ 可以静默，但 `except` 的类型要窄；
+  - 会改变结论（JD 读不到、配置解析失败、连接中断）→ **必须写 tracer，并在返回值里保留失败原因**。
+  - 反例：`except Exception: pass; return ""` —— 让「CDP 超时」和「这个岗位没有 JD」看起来一模一样。
+- ruff 的 `BLE001` 刻意没开（开了要给 110 行加 noqa，噪音盖过信号），这条靠人守。
 
 ## 并发与生命周期
 

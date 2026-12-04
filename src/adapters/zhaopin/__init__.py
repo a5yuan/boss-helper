@@ -204,8 +204,9 @@ class ZhaopinAdapter:
                 }
         except StopError:
             raise
-        except Exception:
-            pass
+        except Exception as exc:  # noqa: BLE001
+            # source 已经是 "exception"，但只有接口返回值，排查时看不到具体异常
+            _dt("login_state", "登录检测异常", {"exc_type": type(exc).__name__, "exc": str(exc)})
         return {"state": "unknown", "source": "exception"}
 
     # ── 检索 ──────────────────────────────────────────────────────────
@@ -356,14 +357,20 @@ class ZhaopinAdapter:
             return {"error": type(exc).__name__, "message": str(exc)}
 
     def _read_dom_jd(self) -> str:
+        """从详情面板 DOM 兜底读 JD。
+
+        读失败和「这个岗位确实没有 JD」都会返回空串，所以失败必须留痕——
+        否则下游会把它当成业务结论（"详情页没有 JD，建议重新采集"），
+        一条 CDP 超时看起来就像岗位本身有问题。
+        """
         try:
             raw = _json_value(self.page.get_value(self.page.evaluate(load_js("zhaopin_dom_jd.js"))), {})
             if isinstance(raw, dict):
                 return str(raw.get("text") or "").strip()
         except StopError:
             raise
-        except Exception:
-            pass
+        except Exception as exc:  # noqa: BLE001
+            _dt("_read_dom_jd", "JD 兜底读取失败", {"exc_type": type(exc).__name__, "exc": str(exc)})
         return ""
 
     @staticmethod

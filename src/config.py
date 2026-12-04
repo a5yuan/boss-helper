@@ -103,15 +103,33 @@ def _default_output_dir():
     return os.path.join(PROJECT_DIR, "output")
 
 
+# 上次读配置失败的原因（None = 一切正常）。
+# 文件不存在是正常情况（首次运行），不算错误；只有「文件在但读不出来」才记，
+# 否则用户改了配置没生效时，界面上看到的是"全部默认值"，无从查起。
+_CONFIG_ERROR = None
+
+
+def config_error():
+    """返回上次解析 config.yaml 失败的原因，正常时为 None。"""
+    return _CONFIG_ERROR
+
+
 def _read_yaml():
-    if os.path.exists(CONFIG_PATH):
-        try:
-            import yaml
-            with open(CONFIG_PATH, "r", encoding="utf-8") as f:
-                return yaml.safe_load(f) or {}
-        except Exception:
-            pass
-    return {}
+    global _CONFIG_ERROR
+    if not os.path.exists(CONFIG_PATH):
+        _CONFIG_ERROR = None
+        return {}
+    try:
+        import yaml
+        with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+            data = yaml.safe_load(f) or {}
+        _CONFIG_ERROR = None
+        return data
+    except Exception as exc:  # noqa: BLE001
+        _CONFIG_ERROR = f"{type(exc).__name__}: {exc}"
+        _dt("_read_yaml", "配置文件解析失败，改用默认值",
+            {"path": CONFIG_PATH, "error": _CONFIG_ERROR}, scope="error")
+        return {}
 
 
 def output_base_dir() -> str:
@@ -217,8 +235,9 @@ def load_config(browser_type="chrome", platform=None):
                       else os.path.join(PROJECT_DIR, platform_output))
     try:
         os.makedirs(output_dir, exist_ok=True)
-    except Exception:
-        pass
+    except Exception as exc:  # noqa: BLE001
+        # 目录建不出来时采集会在写文件那一步失败，报错位置离原因很远，这里先留痕
+        _dt("load_config", "输出目录创建失败", {"dir": output_dir, "error": str(exc)}, scope="error")
 
     browser_path = platform_cfg.get("path", "") or browser_cfg.get("path", "") or default_path
 

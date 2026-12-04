@@ -127,6 +127,8 @@ def api_platforms():
 
 @app.get("/api/config")
 def api_config(browser_type: str = "chrome"):
+    from src.config import config_error
+
     cfg = get_config(browser_type)
     return {
         "browser_path": cfg.get("browser_path", ""),
@@ -134,6 +136,8 @@ def api_config(browser_type: str = "chrome"):
         "output_dir": cfg.get("output_dir", ""),
         "humanize": cfg.get("humanize", {}),
         "running": session.running,
+        # config.yaml 解析失败时这里非空，界面据此提示（否则用户看到的是"全部默认"）
+        "config_error": config_error(),
     }
 
 
@@ -288,9 +292,12 @@ async def ws_endpoint(ws: WebSocket):
                 await ws.send_json(ev)
             await asyncio.sleep(0.15)
     except WebSocketDisconnect:
+        # 正常断开（关窗口/刷新），不记
         pass
-    except Exception:
-        pass
+    except Exception as exc:  # noqa: BLE001
+        # 之前这里静默退出，前端只看到"未连接"，不知道是断网还是服务端抛了异常
+        tracer.entry("app.py:ws_events", "事件转发中断",
+                     {"exc_type": type(exc).__name__, "exc": str(exc)}, scope="error")
 
 
 @app.post("/__debug_log")
@@ -574,8 +581,11 @@ def api_focus(body: FocusBody):
             try:
                 click = create_adapter(platform, page=bm).click_card(body.security_id)
                 clicked, pos, total = click["ok"], click["index"], click["total"]
-            except Exception:
-                pass
+            except Exception as exc:  # noqa: BLE001
+                # 点不到就走下面的"直接打开详情页"，但失败原因要记：
+                # 否则每次都走 fallback，没人知道列表点击其实一直是坏的
+                tracer.entry("app.py:api_focus", "列表内点击失败，改走详情页",
+                             {"exc_type": type(exc).__name__, "exc": str(exc)}, scope="error")
         if clicked:
             result = {"ok": True, "mode": "click", "index": pos, "total": total}
         # ② 不在页面上（列表已刷新/翻页）：用 encryptJobId 直接打开详情页

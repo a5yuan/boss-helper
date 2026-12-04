@@ -21,6 +21,7 @@
 | 改薪资解析 / 查重 / 投递状态等纯逻辑 | `docs/code-standards.md` + `tests/` | 先跑通现有测试，再补一条能覆盖改动的测试 |
 | 审查代码或 PR | `docs/code-standards.md` + `docs/review-checklist.md` | 能逐条对照，而不是凭感觉 |
 | 审查外部贡献者提交的 PR | `CODE_OF_CONDUCT.md`、`LICENSE`（额外规则**尚未编写**，首次收到外部 PR 时补 `docs/contributors.md`） | 知道 CLA / 测试 / 变更说明的要求 |
+| 改异常处理 / 吞不吞异常 | `docs/adr/0008-swallowed-exceptions-must-leave-a-trace.md` + `docs/code-standards.md`（错误处理） | 知道三类分法：不可见可吞、流程内可吞但收窄类型、会改变结论必须留痕 |
 | 修 bug / 复现问题 | `docs/debugging.md` + 对应 `docs/subsystems/` | 能按文档给出本地复现步骤 |
 | 加调试追踪 / 看调用链 | `.agents/skills/tracelink/SKILL.md` | 知道 span、scope、exporter 的接法 |
 | 合规检查 / 术语审查 | `.agents/workflows/compliance-check.md`、`LEGAL.md`、`docs/zhipin-robots.md` | 知道禁用词和 0 目标请求的边界 |

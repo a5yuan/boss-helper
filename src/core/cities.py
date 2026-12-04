@@ -109,6 +109,15 @@ def normalize_cities(items):
     return out
 
 
+def _log(fn: str, data: dict) -> None:
+    """写 tracer。日志系统自己挂了也不能让读城市列表失败。"""
+    try:
+        from server.tracer import tracer
+        tracer.internal(f"cities.py:{fn}", "fallback", data, scope="city")
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def get_cities():
     """返回城市列表：缓存优先，缺失时回退内置常用城市。"""
     if os.path.exists(CACHE_PATH):
@@ -117,8 +126,15 @@ def get_cities():
                 data = json.load(f)
             if isinstance(data, list) and data:
                 return normalize_cities(data)
-        except Exception:
-            pass
+            raise ValueError(f"缓存结构不对：{type(data).__name__}")
+        except Exception as exc:  # noqa: BLE001
+            # 回退到常用城市表时，界面上只是"城市变少了"，没人知道缓存坏了。
+            # 这里留痕，同时把坏文件改名，下次刷新会重建，不用用户手动删。
+            _log("get_cities", {"error": f"{type(exc).__name__}: {exc}", "cache": CACHE_PATH})
+            try:
+                os.replace(CACHE_PATH, CACHE_PATH + ".bad")
+            except OSError:
+                pass
     return normalize_cities(COMMON_CITIES)
 
 
