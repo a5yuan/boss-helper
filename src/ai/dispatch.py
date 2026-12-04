@@ -23,6 +23,15 @@ from src.tracking import track_key
 from src.utils import chat_input
 
 
+def _dt(fn: str, msg: str, data: dict | None = None) -> None:
+    """写 tracer。日志系统自己挂了不能影响填招呼语。"""
+    try:
+        from server.tracer import tracer
+        tracer.internal(f"dispatch.py:{fn}", msg, data or {}, scope="dispatch")
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _ts() -> str:
     """日志用时间前缀，事后能对上平台上的沟通时间。"""
     return datetime.now().strftime("%H:%M:%S")
@@ -343,8 +352,10 @@ def dispatch(items: list, browser_type: str = "chrome", gap=None,
                               ok=True)
                 try:
                     tracker.set(track_key(sid, eid), "shortlisted", it["greeting"][:80])
-                except Exception:
-                    pass
+                except Exception as exc:  # noqa: BLE001
+                    # 记录写失败不影响已填好的草稿，但会导致下次重复点同一家
+                    _dt("fill", "联系记录写入失败",
+                        {"job": sid, "error": f"{type(exc).__name__}: {exc}"})
 
             time.sleep(random.uniform(*gap))
     finally:

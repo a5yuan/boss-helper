@@ -243,8 +243,11 @@ class BossAdapter:
             if isinstance(info, dict):
                 return {"state": info.get("state") or "unknown",
                         "source": info.get("source") or "?"}
-        except Exception:
-            pass
+        except Exception as exc:  # noqa: BLE001
+            # 探针挂了会返回 unknown，调用方会当成"状态未知"放行。
+            # 只有留痕才能区分「页面真的没信息」和「JS 抛异常」。
+            _dt("H2", "login_state", "exception",
+                {"exc_type": type(exc).__name__, "exc": str(exc)})
         return {"state": "unknown", "source": "exception"}
 
     def search_url(self, c: SearchCriteria) -> str:

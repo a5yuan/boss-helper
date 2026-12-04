@@ -14,6 +14,7 @@ import OnboardingTour from "@/components/OnboardingTour.vue";
 import SettingsDialog from "@/components/SettingsDialog.vue";
 import FirstRunWizard from "@/components/FirstRunWizard.vue";
 import AiConfigBar from "@/components/AiConfigBar.vue";
+import ConfigErrorBar from "@/components/ConfigErrorBar.vue";
 
 const engine = useEngine();
 const { mode, toggle } = useTheme();
@@ -42,6 +43,12 @@ function onWizardDone() {
 const aiSource = ref<AiConfig["source"] | null>(null);
 // 手动关掉提示条只当次有效：不写 localStorage，下次启动还想提醒
 const aiNoticeDismissed = ref(false);
+
+// config.yaml 解析失败：拿不到配置时后端会给原因，直接摆到界面上
+const configErrorDismissed = ref(false);
+const configError = computed(() =>
+  configErrorDismissed.value ? null : engine.config?.config_error || null,
+);
 
 const showAiNotice = computed(
   () => aiSource.value === "none" && !aiNoticeDismissed.value
@@ -215,6 +222,13 @@ onBeforeUnmount(() => {
         {{ engine.wsConnected ? "● 已连接" : "○ 未连接" }}
       </span>
     </header>
+
+    <!-- config.yaml 读不出来时会静默用默认值，必须让人知道 -->
+    <ConfigErrorBar
+      v-if="configError && !engine.isFullscreen"
+      :error="configError"
+      @dismiss="configErrorDismissed = true"
+    />
 
     <!-- 未配置 AI（三层都没有）：采集照跑，但要让人知道这次没有筛选 -->
     <AiConfigBar
