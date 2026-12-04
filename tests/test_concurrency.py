@@ -22,10 +22,9 @@ import unittest
 from contextlib import redirect_stdout
 from unittest import mock
 
+import src.runtime as runtime_module
 from server.session import Session
 from src.runtime import get_runtime
-import src.runtime as runtime_module
-
 
 # ---------------------------------------------------------------- 页面替身
 

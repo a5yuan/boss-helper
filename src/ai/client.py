@@ -17,7 +17,6 @@ import time
 
 import requests
 
-
 _SEM: threading.BoundedSemaphore | None = None
 _SEM_LOCK = threading.Lock()
 

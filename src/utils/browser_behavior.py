@@ -1,6 +1,5 @@
-import time
 import random
-
+import time
 
 VALID_SPEEDS = ("slow", "normal", "fast")
 

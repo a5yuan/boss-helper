@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint (ruff)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ruff
+      # 规则集在 pyproject.toml 的 [tool.ruff]：只开 E9/F/I（真 bug + import 顺序）
+      - run: ruff check src server tests main.py run_gui.py
+
+  frontend:
+    name: Frontend (typecheck + build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: webui/package-lock.json
+      - working-directory: webui
+        run: npm ci
+      # npm run build = vue-tsc --noEmit && vite build，类型错误会在这里暴露
+      - working-directory: webui
+        run: npm run build
+
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      # node 探针要直接 import webui/src/utils/*.ts，原生剥类型需要 Node 23+。
+      # 用 20 会直接语法错误，别降版本。
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      # 只装核心依赖，不装 gui extra：pywebview 在 Linux 上要额外的 GTK 运行时，
+      # 而测试套件不 import 它（tests/ 里没有 run_gui/webview 的引用）。
+      - name: Install deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+          pip install -r requirements-dev.txt
+
+      - name: Run tests
+        run: python -m unittest discover -s tests -v
+
+  # 单独跑 JS 探针，出问题时能一眼看出是「页面结构假设变了」还是「Python 侧坏了」
+  js-probes:
+    name: JS probes (node --test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: node --test tests/js/*.test.mjs

@@ -2,8 +2,8 @@
 import time
 import unittest
 
-from src.control import GuiController
 from server.session import Session
+from src.control import GuiController
 
 
 def _inject(session: Session, task_id: str, ctrl: GuiController, platform: str = "boss") -> None:

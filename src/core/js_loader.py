@@ -4,8 +4,8 @@
 调用处通过 subs 字典做字符串替换，例如：
     load_js("read_panel.js", {"'__SID__'": f"'{sid_e}'", "__EXTRA__": extra})
 """
-from pathlib import Path
 from functools import lru_cache
+from pathlib import Path
 
 _JS_DIR = Path(__file__).resolve().parent.parent / "js"
 

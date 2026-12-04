@@ -13,8 +13,9 @@ def _dt(scope: str, fn: str, msg: str, data: dict | None = None):
 def _trace_span(layer: str, fn: str, msg: str, scope: str = None):
     """用于包裹执行函数的 TraceLink 追踪装饰器。"""
     def decorator(func):
-        from server.tracer import tracer
         import functools
+
+        from server.tracer import tracer
         @functools.wraps(func)
         def wrapper(*args, **kwargs):
             return tracer.span(layer, fn, msg, lambda: func(*args, **kwargs), scope=scope)
@@ -25,7 +26,10 @@ def _trace_span(layer: str, fn: str, msg: str, scope: str = None):
 from src.adapters.base import SearchCriteria
 from src.adapters.registry import create_adapter
 from src.config import get_config
+from src.control import ConsoleController
 from src.core.browser import BrowserManager
+from src.storage import events
+from src.storage.writer import OutputWriter
 from src.utils.browser_behavior import BrowserBehavior, resolve_speed
 from src.utils.company_online import (
     STATE_OFFLINE,
@@ -34,10 +38,6 @@ from src.utils.company_online import (
     format_evidence,
 )
 from src.utils.salary import salary_in_range
-from src.storage.writer import OutputWriter
-from src.storage import events
-from src.control import ConsoleController
-
 
 # 列表收敛：连续这么多轮没有新卡片就刷新；刷新次数用尽仍无新数据即判定到底
 STALE_ROUNDS_BEFORE_RELOAD = 2
@@ -586,7 +586,7 @@ def run_collection(count=20, safe_mode=True, fast=False, new_chrome=False,
     ctrl.log("   [+] Vue 面板读取器就绪")
 
     # ===== Step 4: 开始数据整理循环 =====
-    ctrl.log(f"\n[Step 4] 开始运行数据整理 ...\n")
+    ctrl.log("\n[Step 4] 开始运行数据整理 ...\n")
 
     vue_hit = 0       # Vue 面板直读成功次数 (本地读取)
     start_idx = len(writer.all_jobs) + 1
@@ -672,8 +672,8 @@ def run_collection(count=20, safe_mode=True, fast=False, new_chrome=False,
             salary_desc = card.get("salary", "")
             if not salary_desc or "****" in salary_desc:
                 ctrl.log(f"\n  [BREAK] 熔断保护: 检测到异常薪资数据 ('{salary_desc}')")
-                ctrl.log(f"      这通常意味着登录已过期或页面未完全加载。")
-                ctrl.log(f"      请在浏览器中确认登录状态，【手动刷新页面】。")
+                ctrl.log("      这通常意味着登录已过期或页面未完全加载。")
+                ctrl.log("      请在浏览器中确认登录状态，【手动刷新页面】。")
                 ctrl.wait_user("  [>] 处理完成后按回车，程序将重新扫描页面 ...", kind="login")
                 # 跳出 for 循环，回到 while 开头重新执行 adapter.list_jobs()
                 break
@@ -727,10 +727,7 @@ def run_collection(count=20, safe_mode=True, fast=False, new_chrome=False,
                 # 未知不拦截，继续走正常采集
             # online 不打日志、不计数
 
-            # === 记录点击前滚动位置 ===
-            scroll_before = adapter.scroll_position()
-            scroll_top_before = scroll_before.get("scrollTop", 0)
-
+            # 点击前的滚动位置不用记：回跳检测比的是 last_scroll_top 与点击后的位置
             # === 通过岗位 ID 精确点击卡片 (不再用名字匹配) ===
             click = adapter.click_card(sid)
             clicked, card_pos, card_total = click["ok"], click["index"], click["total"]
@@ -791,7 +788,7 @@ def run_collection(count=20, safe_mode=True, fast=False, new_chrome=False,
                 city = detail.get("location", "")
                 active = detail.get("boss_active", "")
 
-                ctrl.log(f" -> OK (vue)")
+                ctrl.log(" -> OK (vue)")
                 ctrl.log(f"  [>] #{success_count}/{count} (累计#{total_idx}) {title} | {company} | {salary} | {address_short} | {exp} | {degree} | {city} | {active}")
                 _emit_progress()
 
@@ -836,7 +833,7 @@ def run_collection(count=20, safe_mode=True, fast=False, new_chrome=False,
         # === for 结束后：如果没有任何进展（全部跳过），触发滚动加载更多 ===
         if success_count == prev_success_count and not ctrl.should_stop():
             _dt("H4", "run_collection", "scroll_for_more_start", {"success": success_count, "prev": prev_success_count})
-            ctrl.log(f"   [*] 本批已处理完，滚动加载更多 ...")
+            ctrl.log("   [*] 本批已处理完，滚动加载更多 ...")
             adapter.scroll_list()
             _interruptible_sleep(ctrl, 2)
             _dt("H4", "run_collection", "scroll_for_more_done", {})
@@ -859,7 +856,7 @@ def run_collection(count=20, safe_mode=True, fast=False, new_chrome=False,
             f"   已滚动到底, 连续 {STALE_ROUNDS_BEFORE_RELOAD} 轮无新岗位, "
             f"刷新 {reloads} 次仍无新数据, 成功 {success_count} 条, 跳过 {skip_count} 条."
         )
-    ctrl.log(f"   -------")
+    ctrl.log("   -------")
     ctrl.log(f"   Vue面板直读(currentJob): {vue_hit} 次")
     ctrl.log(f"   JSON:   {writer.json_path}")
     ctrl.log(f"   MD:     {writer.md_path}")

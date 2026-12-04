@@ -133,6 +133,27 @@ AI 环节（岗位筛选、招呼语生成）用的是**你自己的**模型服�
 
 ---
 
+## 开发
+
+```powershell
+# 装依赖（含 lint）
+pip install -e .
+pip install -r requirements-dev.txt
+
+# 静态检查（规则集见 pyproject.toml 的 [tool.ruff]，只开 E9/F/I）
+ruff check src server tests main.py run_gui.py
+
+# 测试（标准库 unittest，不需要 pytest）
+python -m unittest discover -s tests
+```
+
+前端在 `webui/`：`npm ci && npm run build`（`build` 里带 `vue-tsc --noEmit` 类型检查）。
+JS 探针单独跑：`node --test tests/js/*.test.mjs`。
+
+CI 在 `.github/workflows/ci.yml`：ruff、前端构建、`unittest`（Windows + Ubuntu 各跑一遍）、JS 探针。
+
+---
+
 ## 工作原理
 
 ```text

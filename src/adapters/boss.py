@@ -559,7 +559,7 @@ class BossAdapter:
         except StopError:
             raise
         except Exception as exc:
-            sys.stdout.write(f"异常]\n")
+            sys.stdout.write("异常]\n")
             sys.stdout.flush()
             return {"error": "exception", "message": f"{type(exc).__name__}: {exc}"}
 

@@ -8,9 +8,9 @@ import threading
 import time
 import uuid
 
+from src.collector import run_collection
 from src.config import DEFAULT_PLATFORM
 from src.control import GuiController
-from src.collector import run_collection
 from src.runtime import get_runtime
 
 from .tracer import tracer
@@ -40,8 +40,13 @@ def ai_after_collect(ctrl, source_path: str | None,
     """
     from src.ai.client import AuthError, RateLimitError
     from src.ai.dispatch import dispatch
-    from src.ai.pipeline import (AIConfigMissing, apply_outcomes, build_plan,
-                                 plan_path_for, save_plan)
+    from src.ai.pipeline import (
+        AIConfigMissing,
+        apply_outcomes,
+        build_plan,
+        plan_path_for,
+        save_plan,
+    )
     from src.config import load_ai_config
 
     cfg = load_ai_config()

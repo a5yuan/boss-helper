@@ -1,5 +1,5 @@
-import os
 import json
+import os
 from datetime import datetime
 
 
@@ -71,7 +71,7 @@ class OutputWriter:
     def _append_md(self, r, index):
         if not os.path.exists(self.md_path):
             with open(self.md_path, "w", encoding="utf-8") as f:
-                f.write(f"# BOSS 直聘岗位分析报告 (V14)\n\n")
+                f.write("# BOSS 直聘岗位分析报告 (V14)\n\n")
                 f.write(f"> 整理时间: {datetime.now().strftime('%Y-%m-%d %H:%M')}\n\n")
                 f.write("---\n\n")
         
@@ -82,8 +82,8 @@ class OutputWriter:
         
         with open(self.md_path, "a", encoding="utf-8") as f:
             f.write(f"## {index}. {r.get('title')} | {r.get('company')} | {r.get('salary')}\n\n")
-            f.write(f"| 项目 | 内容 |\n")
-            f.write(f"|:-----|:-----|\n")
+            f.write("| 项目 | 内容 |\n")
+            f.write("|:-----|:-----|\n")
             f.write(f"| 职位 | **{r.get('title')}** |\n")
             f.write(f"| 薪资 | **{r.get('salary')}** |\n")
             addr = r.get('address') or r.get('location', '未提供')
@@ -97,9 +97,9 @@ class OutputWriter:
             f.write(f"| 职位标签 | {job_labels_str} |\n")
             f.write(f"| 招聘者 | {r.get('boss_name')} - {r.get('boss_title')} ({r.get('boss_active')}) |\n")
             f.write(f"| 公司标签 | {labels_str} |\n\n")
-            f.write(f"### 职位描述\n\n")
+            f.write("### 职位描述\n\n")
             f.write(f"```text\n{r.get('jd', '未提供')}\n```\n\n")
             if r.get("company_intro"):
-                f.write(f"### 公司简介\n\n")
+                f.write("### 公司简介\n\n")
                 f.write(f"> {r.get('company_intro', '')[:300]}\n\n")
             f.write("---\n\n")

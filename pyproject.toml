@@ -31,10 +31,26 @@ build = [
     "pyinstaller>=6.0",
 ]
 
-[tool.setuptools]
-packages = {find = {where = ["."]}}
+[tool.setuptools.packages.find]
+# 只认这两个顶层包。用 {where = ["."]} 裸扫会把 .venv / webui/node_modules /
+# profiles（几个 GB）一起走一遍，构建能卡到超时（实测 exit 143）。
+where = ["."]
+include = ["src*", "server*"]
+exclude = ["tests*", "docs*", "webui*", "scripts*", "work*", "output*", "profiles*"]
 
 [project.urls]
 Homepage = "https://github.com/a5yuan/boss-helper"
 Repository = "https://github.com/a5yuan/boss-helper"
 Issues = "https://github.com/a5yuan/boss-helper/issues"
+
+[tool.ruff]
+target-version = "py310"
+# 只开「真 bug」这一档（E9 语法错、F 未定义名/未使用、I import 顺序）。
+# 不默认全量：这时候开 BLE001 会一次冒出 110 处 blind-except，
+# 逐个判断该不该收窄是独立的一片活，混进来会让 diff 无法审查。
+lint.select = ["E9", "F", "I"]
+lint.ignore = []
+
+[tool.ruff.lint.isort]
+# 项目里第一方包就叫 src，别让 ruff 当成第三方去排
+known-first-party = ["src", "server"]

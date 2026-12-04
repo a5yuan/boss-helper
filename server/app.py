@@ -4,25 +4,30 @@ import glob
 import importlib
 import json
 import locale
-import pkgutil
-import threading
-import uuid
 import os
 import pathlib
+import pkgutil
+import threading
 import time
+import uuid
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+import requests
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-import requests
 
 import src.adapters
 from src.adapters.registry import create_adapter
-from src.config import DEFAULT_PLATFORM, get_config, save_config, load_start_params, save_start_params
+from src.config import (
+    DEFAULT_PLATFORM,
+    get_config,
+    load_start_params,
+    save_config,
+    save_start_params,
+)
 from src.core.cities import get_cities, refresh_from_browser
-
 
 from .session import session
 from .tracer import tracer
@@ -190,7 +195,8 @@ def api_start(params: StartParams):
     platform = body.pop("platform", None)
     if platform:
         body["site"] = platform
-    trace_id = tracer.start_scope("collect-start")
+    # start_scope 有副作用（开启追踪作用域），返回值这里用不到，不要改成删掉调用
+    tracer.start_scope("collect-start")
     tracer.entry("app.py:api_start", "分析任务启动", params.model_dump(), scope="collect-start")
     try:
         task_id = session.start(body)

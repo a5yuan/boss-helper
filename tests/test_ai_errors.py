@@ -341,8 +341,9 @@ class TestCliConfigMissingHint(unittest.TestCase):
         self.assertNotIn("config.yaml", out)
 
     def test_main_turns_it_into_clean_exit_code(self):
-        from src.ai import __main__ as cli
         import sys
+
+        from src.ai import __main__ as cli
         buf = io.StringIO()
         with mock.patch.object(sys, "argv", ["src.ai", "screen", "--file", "jobs.json"]), \
                 mock.patch.object(cli, "build_plan",
