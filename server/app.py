@@ -1189,7 +1189,15 @@ def _decode_console_output(raw: bytes) -> str:
     """
     if not raw:
         return ""
-    for encoding in ("utf-8-sig", locale.getpreferredencoding(False)):
+    # 顺序有讲究：
+    #   1. utf-8-sig —— 脚本里已经设了 UTF-8，正常路径走这个
+    #   2. gbk       —— 设不上时中文 Windows 的控制台默认代码页是 936
+    #   3. locale    —— 其他语言的系统（英文 Windows 是 cp1252，Linux 是 UTF-8）
+    # 之前这里第二档直接用 locale.getpreferredencoding()，在 UTF-8 环境
+    # （CI、英文 Windows）下解不了 GBK 字节，会把路径解成乱码——
+    # 而它只在中文 Windows 上碰巧是对的，属于"本机绿、别处错"。
+    candidates = ["utf-8-sig", "gbk", locale.getpreferredencoding(False)]
+    for encoding in dict.fromkeys(candidates):  # 去重且保序
         try:
             return raw.decode(encoding)
         except (UnicodeDecodeError, LookupError):
