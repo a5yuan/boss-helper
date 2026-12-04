@@ -450,6 +450,19 @@ def _main_impl():
         backend_port = args.backend_port or args.port or int(_env("BOSS_BACKEND_PORT", "8848"))
         vite_proc = None
 
+    # prod 模式必须有前端产物。缺了不会报错，只会打开一片空白窗口——
+    # 这是新人克隆后最常见的"打不开"，所以在这里拦一次并给出下一步。
+    if not is_dev:
+        static_index = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                    "server", "static", "index.html")
+        if not os.path.exists(static_index):
+            print("[-] 缺少前端构建产物：server/static/index.html")
+            print("    第一次运行请执行以下任一：")
+            print("      python run_gui.py --build      （自动构建，需要 Node.js）")
+            print("      cd webui && npm install && npm run build")
+            time.sleep(8)
+            return
+
     threading.Thread(target=_start_server, args=(backend_port,), daemon=True).start()
     if not _wait_ready(backend_port):
         print(f"[-] 后端在 http://{HOST}:{backend_port} 启动超时")

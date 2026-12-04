@@ -40,7 +40,7 @@ Traditional tools often rely on automated API requests to batch harvest data. In
 
 ```powershell
 # 1. Clone the repo
-git clone https://github.com/yourusername/boss-helper.git
+git clone https://github.com/a5yuan/boss-helper.git
 cd boss-helper
 
 # 2. Install Python dependencies

@@ -2,15 +2,17 @@
 
 ## 版本号
 
-三处来源，发布前必须一起改（当前已统一为 `0.2.0`）：
+两处来源，发布前必须一起改（当前已统一为 `0.2.2`）：`src/_version.py` 是唯一真相，`src/__init__.py` 只做转出，不要再写字面量。
 
 | 文件 | 用途 | 当前值 |
 |---|---|---|
-| `src/__version__.py` | 运行时展示（启动日志、GUI） | 0.2.0 |
-| `pyproject.toml` | Python 包元数据 | 0.2.0 |
-| `webui/package.json` | 前端包 | 0.2.0 |
+| `src/_version.py` | 运行时展示（启动日志、GUI），**唯一真相** | 0.2.2 |
+| `pyproject.toml` | Python 包元数据 | 0.2.2 |
+| `webui/package.json` | 前端包 | 0.2.2 |
 
-**以 `src/__version__.py` 为准**（用户实际看到的是它），其余两处跟随。历史上三处曾经不一致，改版本号时不要只改一处。
+**以 `src/_version.py` 为准**（用户实际看到的是它），其余两处跟随。
+
+文件名叫 `_version.py` 而不是 `__version__.py`：后者会和包属性 `src.__version__`（字符串）同名，`import src.__version__ as v` 会拿到字符串而不是模块。
 
 ## 发布流程
 

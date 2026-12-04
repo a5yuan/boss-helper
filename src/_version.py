@@ -18,7 +18,7 @@
   - 改完记得同步 git tag：git tag v{__version__}
 """
 
-__version__ = "0.2.0"
+__version__ = "0.2.2"
 
 # 兼容常见导入习惯
 VERSION = __version__
