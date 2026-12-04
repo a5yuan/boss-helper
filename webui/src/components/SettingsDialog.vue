@@ -41,7 +41,11 @@ import {
   type ResumeDraftRow,
 } from "@/utils/aiContentConfig";
 
-const props = defineProps<{ modelValue: boolean }>();
+const props = defineProps<{
+  modelValue: boolean;
+  /** 打开时停在哪一组；首次向导的「去配置」靠它直达，默认 AI 模型 */
+  initialTab?: "model" | "resume" | "prompt";
+}>();
 const emit = defineEmits<{
   (e: "update:modelValue", v: boolean): void;
   /** 保存成功（PUT 成功即算，不论弹窗是否关掉）。App 据此重拉 AI 来源，提示条自动消失 */
@@ -158,6 +162,7 @@ watch(
   () => props.modelValue,
   (open) => {
     if (open) {
+      activeTab.value = props.initialTab || "model";
       void loadConfig();
       void loadResumes();
       void loadPrompts();

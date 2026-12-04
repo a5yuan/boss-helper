@@ -12,6 +12,7 @@ import ResultTable from "@/components/ResultTable";
 import ActionDialog from "@/components/ActionDialog.vue";
 import OnboardingTour from "@/components/OnboardingTour.vue";
 import SettingsDialog from "@/components/SettingsDialog.vue";
+import FirstRunWizard from "@/components/FirstRunWizard.vue";
 import AiConfigBar from "@/components/AiConfigBar.vue";
 
 const engine = useEngine();
@@ -20,6 +21,22 @@ const tab = ref<"logs" | "results">("logs");
 const showTour = ref(false);
 // 设置弹窗由顶栏齿轮 / ControlBar 打开；状态放这里，弹窗自己是纯受控的
 const showSettings = ref(false);
+// 打开设置时停在哪一组：首次向导的「去配置/去添加」要直达
+const settingsTab = ref<"model" | "resume" | "prompt">("model");
+// 首次向导：只在没走完过、且环境确实缺东西时出现（见 onMounted）
+const showWizard = ref(false);
+
+function openSettingsAt(tab: "model" | "resume" | "prompt" = "model") {
+  settingsTab.value = tab;
+  showSettings.value = true;
+}
+
+/** 向导走完（或跳过）：写完成标记，随后接原有的界面导览 */
+function onWizardDone() {
+  localStorage.setItem("boss-helper:onboarding-completed", "true");
+  engine.params.onboarding_completed = true;
+  showTour.value = true;
+}
 
 // 生效中的 AI 凭据来源。null = 还没读到（或后端是老版本没这个端点），此时不提示
 const aiSource = ref<AiConfig["source"] | null>(null);
@@ -109,9 +126,11 @@ onMounted(async () => {
   void refreshAiSource();
   leftPanelWidth.value = getDefaultWidthPx();
   
+  // 首次启动：先检查「能不能开始」（浏览器/简历/模型），再讲界面怎么用。
+  // 环境齐全的老用户直接进导览，不重复打扰。
   const completed = localStorage.getItem("boss-helper:onboarding-completed");
   if (completed !== "true" && !engine.params.onboarding_completed) {
-    showTour.value = true;
+    showWizard.value = true;
   }
   window.addEventListener("keydown", onKeydown);
 });
@@ -163,7 +182,7 @@ onBeforeUnmount(() => {
         class="w-8 h-8 rounded-full border border-bg-border text-fg-muted hover:text-fg hover:bg-bg-raised transition-colors flex items-center justify-center shrink-0"
         title="设置"
         aria-label="设置"
-        @click="showSettings = true"
+        @click="openSettingsAt('model')"
       >
         <svg
           xmlns="http://www.w3.org/2000/svg"
@@ -200,7 +219,7 @@ onBeforeUnmount(() => {
     <!-- 未配置 AI（三层都没有）：采集照跑，但要让人知道这次没有筛选 -->
     <AiConfigBar
       v-if="showAiNotice && !engine.isFullscreen"
-      @open-settings="showSettings = true"
+      @open-settings="openSettingsAt('model')"
       @dismiss="aiNoticeDismissed = true"
     />
 
@@ -245,7 +264,16 @@ onBeforeUnmount(() => {
 
     <ActionDialog />
     <!-- 保存成功后重拉来源：三层都没配 → 配上了，提示条自动消失 -->
-    <SettingsDialog v-model="showSettings" @saved="refreshAiSource" />
+    <FirstRunWizard
+      v-model="showWizard"
+      @open-settings="openSettingsAt"
+      @done="onWizardDone"
+    />
+    <SettingsDialog
+      v-model="showSettings"
+      :initial-tab="settingsTab"
+      @saved="refreshAiSource"
+    />
     <OnboardingTour v-model="showTour" @update:tab="tab = $event" />
   </div>
 </template>
