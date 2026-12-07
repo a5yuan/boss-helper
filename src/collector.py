@@ -42,6 +42,15 @@ from src.utils.salary import salary_in_range
 # 列表收敛：连续这么多轮没有新卡片就刷新；刷新次数用尽仍无新数据即判定到底
 STALE_ROUNDS_BEFORE_RELOAD = 2
 MAX_LIST_RELOADS = 2
+# 刷新后只等这么久就比对列表，不再用适配器默认的 14s。
+RELOAD_WAIT_TIMEOUT = 5.0
+
+
+def _list_fingerprint(jobs):
+    """列表指纹：卡片数 + 首尾 job_id；空列表返回 None。"""
+    if not jobs:
+        return None
+    return (len(jobs), jobs[0].get("job_id"), jobs[-1].get("job_id"))
 
 
 def _safe_tag(text):
@@ -606,6 +615,7 @@ def run_collection(count=20, safe_mode=True, fast=False, new_chrome=False,
     stale_rounds = 0          # 连续无新卡片的轮数
     reloads = 0               # 已刷新列表次数
     bottom_reached = False    # 刷新用尽仍无新数据
+    pending_reload_fp = None  # 刷新前的列表指纹，下一轮比对是否变化
     reload_failed = False
     last_scroll_top = -1  # 追踪滚动位置
 
@@ -667,6 +677,18 @@ def run_collection(count=20, safe_mode=True, fast=False, new_chrome=False,
                     _reconnect_page(browser, adapter, ctrl)
                     _goto_search(browser, adapter, criteria, ctrl)
                 continue
+
+        # 刷新后的第一轮：列表首尾没变就判定到底，不必再空等两轮。
+        # 放在空列表处理之后，滚动恢复 / 手动滚动路径同样覆盖。
+        if pending_reload_fp is not None and jobs:
+            if _list_fingerprint(jobs) == pending_reload_fp:
+                bottom_reached = True
+                ctrl.log(
+                    f"   [*] 刷新后列表未变化（{len(jobs)} 张，首尾相同），判定列表已到底"
+                )
+                break
+            pending_reload_fp = None
+            ctrl.log(f"   [*] 刷新后列表有变化（{len(jobs)} 张），继续提取")
 
         # 遍历当前列表中的岗位
         for card in jobs:
@@ -850,6 +872,7 @@ def run_collection(count=20, safe_mode=True, fast=False, new_chrome=False,
                 bottom_reached = True
                 ctrl.log(f"   [*] 刷新 {reloads} 次仍无新岗位，判定列表已到底")
                 break
+            pre_fp = _list_fingerprint(jobs)
             reloads += 1
             _t0 = time.perf_counter()
             reloaded = adapter.reload()
@@ -859,7 +882,8 @@ def run_collection(count=20, safe_mode=True, fast=False, new_chrome=False,
                 break
             ctrl.log(f"   [*] 刷新列表（第 {reloads}/{MAX_LIST_RELOADS} 次），重新提取 ...")
             stale_rounds = 0
-            adapter.wait_results()
+            pending_reload_fp = pre_fp
+            adapter.wait_results(timeout=RELOAD_WAIT_TIMEOUT)
             _t("reload", _t0)
             continue
 
