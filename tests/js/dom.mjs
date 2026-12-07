@@ -9,6 +9,7 @@ function parseAttr(token) {
 }
 
 function parseSimple(text) {
+  if (text === '*') return { tag: null, classes: [], attrs: [] };
   const m = /^([a-zA-Z][\w-]*)?((?:[.#][\w-]+|\[[^\]]*\])*)$/.exec(text);
   if (!m) throw new Error(`不支持的选择器: ${text}`);
   const simple = { tag: m[1] ? m[1].toUpperCase() : null, classes: [], attrs: [] };
