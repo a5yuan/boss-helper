@@ -379,22 +379,54 @@ class BossAdapter:
             "raw": item,
         }
 
+    def _evaluate_online_probes(self, sids) -> dict[str, dict]:
+        """一次 evaluate 读取多张卡片的在线探针，返回 {sid: probe}。
+
+        JS 侧统一返回 {ok, probes}；这里只认 probes 字典，坏数据直接抛异常，
+        由调用方决定退回逐卡还是整体失败。
+        """
+        payload = json.dumps([str(s) for s in sids], ensure_ascii=True)
+        js = load_js("read_company_online.js", {"__SIDS__": payload})
+        result = self.page.evaluate(js)
+        raw = self.page.get_value(result)
+        if isinstance(raw, str):
+            raw = json.loads(raw or "{}")
+        if not isinstance(raw, dict):
+            # 页面返回了无法解释的类型，转成异常走统一失败分支
+            raise TypeError(f"unexpected probe payload: {type(raw).__name__}")
+        probes = raw.get("probes")
+        if not isinstance(probes, dict):
+            raise TypeError(f"unexpected probes type: {type(probes).__name__}")
+        return {str(k): v for k, v in probes.items() if isinstance(v, dict)}
+
+    def probe_online_batch(self, job_ids) -> dict[str, OnlineProbe]:
+        """一次 evaluate 批量读取公司在线状态（可选的优化路径）。
+
+        适配器契约：除 StopError 外绝不向上抛异常；失败返回空字典，引擎会
+        退回逐卡 ``probe_online``。
+        """
+        sids = [str(j) for j in (job_ids or [])]
+        if not sids or self.page is None:
+            return {}
+        try:
+            return self._evaluate_online_probes(sids)
+        except StopError:
+            raise
+        except Exception as exc:
+            _dt("L5", "probe_online_batch", "exception",
+                {"exc_type": type(exc).__name__, "exc": str(exc)})
+            return {}
+
     def probe_online(self, job_id: str) -> OnlineProbe:
         """读取单张卡片的公司在线状态（仅本地 DOM / Vue，不发请求）。"""
         if self.page is None:
             return {"ok": False, "reason": "no_page", "evidence": {}}
+        sid = str(job_id)
         try:
-            # 转义方式与点击卡片的脚本一致
-            sid_e = job_id.replace("\\", "\\\\").replace("'", "\\'")
-            js = load_js("read_company_online.js", {"'__SID__'": f"'{sid_e}'"})
-            result = self.page.evaluate(js)
-            raw = self.page.get_value(result)
-            if isinstance(raw, str):
-                return json.loads(raw or "{}")
-            if not isinstance(raw, dict):
-                # 页面返回了无法解释的类型，转成异常走统一失败分支
-                raise TypeError(f"unexpected probe type: {type(raw).__name__}")
-            return raw
+            probes = self._evaluate_online_probes([sid])
+            if sid in probes:
+                return probes[sid]
+            return {"ok": False, "reason": "probe_missing", "evidence": {}}
         except StopError:
             raise
         except Exception as exc:

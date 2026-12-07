@@ -72,7 +72,7 @@ src.collector → server.tracer（仅函数内延迟 import）
 | 检索 | `search_url(criteria)` / `matches_criteria(url, criteria)` | URL / bool | 适配器 |
 | 等待 | `wait_results(timeout)` | `{ok, state, reason}`，`state` 为 `ready/login/timeout` | 适配器等待，引擎决定重连/重新导航 |
 | 列表 | `list_jobs()` | `{ok, jobs: JobCard[], reason}` | 适配器 |
-| 公司在线 | `probe_online(job_id)` | `{ok, online, source, reason, evidence}` | 适配器读页面，引擎用 `classify_online` 决策 |
+| 公司在线 | `probe_online(job_id)` / `probe_online_batch(job_ids)` | 单条 `{ok, online, source, reason, evidence}` / `{job_id: probe}` | 适配器读页面，引擎用 `classify_online` 决策；`probe_online_batch` 是可选优化，缺失或失败时引擎退回逐卡 `probe_online` |
 | 点击 | `click_card(job_id)` | `{ok, index, total, reason}` | 适配器 |
 | 详情 | `read_detail(job_id)` | 详情字典，至少含 `success`；成功时含 `title/company/salary/location/encrypt_job_id/platform` | 适配器 |
 | 聊天 | `open_chat(job_id)` / `open_conversation(hints)` / `chat_input_ready()` / `chat_url()` / `fill_greeting(text)` | `{ok, ...}` | 适配器（dispatch 调用） |
