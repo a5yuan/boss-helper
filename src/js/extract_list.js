@@ -24,16 +24,23 @@
     };
 
     // 定向路径：岗位数据挂在卡片本身或它的直接父节点上（与 click_dom.js
-    // 的取法一致）。选择器沿用 click_vue.js 的同一组卡片类名。
-    const cards = document.querySelectorAll(
-        '.job-card-box,.job-card-wrap,.job-card,[class*="job-card"]'
-    );
-    for (const card of cards) {
-        // 父节点在前，保持与全量扫描相同的文档顺序
-        collect(card.parentElement && card.parentElement.__vue__);
-        if (jobs.length >= MAX_JOBS) break;
-        collect(card.__vue__);
-        if (jobs.length >= MAX_JOBS) break;
+    // 的取法一致）。选择器从快到慢分层，命中就不再往宽里找：
+    // 类名查询走 class 索引，[class*=...] 要扫全页 class 属性，只作兜底。
+    const SELECTORS = [
+        '.job-card-box',
+        '.job-card-wrap,.job-card',
+        '[class*="job-card"]',
+    ];
+    for (const selector of SELECTORS) {
+        const cards = document.querySelectorAll(selector);
+        for (const card of cards) {
+            // 父节点在前，保持与全量扫描相同的文档顺序
+            collect(card.parentElement && card.parentElement.__vue__);
+            if (jobs.length >= MAX_JOBS) break;
+            collect(card.__vue__);
+            if (jobs.length >= MAX_JOBS) break;
+        }
+        if (jobs.length) break;
     }
 
     // 回退路径：一条都没捞到说明页面结构换了，退回全量扫描，保证不哑火。

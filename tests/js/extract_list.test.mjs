@@ -76,6 +76,26 @@ test('定向选择器：Vue 实例挂在卡片父节点时也能取到', () => {
   assert.equal(result[0].securityId, 'p1');
 });
 
+test('定向选择器：卡片类名是 job-card-wrap 时也能取到', () => {
+  const card = el('div', { className: 'job-card-wrap' });
+  card.__vue__ = vm(job('w1'));
+
+  const result = runProbe(PROBE, { document: makeDocument([card]) });
+
+  assert.equal(result.length, 1);
+  assert.equal(result[0].securityId, 'w1');
+});
+
+test('定向选择器：非标准卡片类名走 class*=job-card 兜底层', () => {
+  const card = el('div', { className: 'job-card-new-style' });
+  card.__vue__ = vm(job('x1'));
+
+  const result = runProbe(PROBE, { document: makeDocument([card]) });
+
+  assert.equal(result.length, 1);
+  assert.equal(result[0].securityId, 'x1');
+});
+
 test('去重：同一 Vue 实例出现在多个卡片元素上时只输出一次', () => {
   const shared = vm(job('dup'));
   const first = el('div', { className: 'job-card-box' });
