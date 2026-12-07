@@ -98,6 +98,10 @@ class BossPageDouble:
             if not sid:
                 return json.dumps({"found": False})
             return json.dumps({"found": True, "sid": sid, **_BOSS_DETAILS[sid]})
+        # extract_list.js 现在同时含 ".job-card-box" 和 "__vue__"，必须排在
+        # 点击 / 在线探针的标记之前，否则会被误判成它们。
+        if "MAX_JOBS" in expr:
+            return json.dumps(_BOSS_CARDS)          # extract_list.js
         if "card_sel" in expr:
             return json.dumps({"ok": True, "online": True, "source": "double",
                                "evidence": {}})
