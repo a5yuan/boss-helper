@@ -908,8 +908,19 @@ def run_collection(count=20, safe_mode=True, fast=False, new_chrome=False,
                  f"薪资跳过 {n['skip_salary']}，重复 {n['skip_dup']}，离线 {n['skip_offline']}")
         if n["cards"]:
             ctrl.log(f"   平均 {total_prof / n['cards'] * 1000:.0f} ms/张  合计 {total_prof * 1000:.0f} ms")
-        _dt("P1", "run_collection", "profile",
-            {**{k: round(v, 2) for k, v in prof.items()}, **prof_n})
+        payload = {**{k: round(v, 3) for k, v in prof.items()}, **prof_n,
+                   "total": round(total_prof, 3), "site": site, "tag": out_tag}
+        _dt("P1", "run_collection", "profile", payload)
+        # 同时落盘：GUI 的日志只在面板里，跑完就看不到；这张表要能事后翻。
+        try:
+            path = os.path.join(config["output_dir"], "profile.jsonl")
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"ts": time.strftime("%Y-%m-%d %H:%M:%S"),
+                                    **payload}, ensure_ascii=False) + "\n")
+        except Exception as exc:  # noqa: BLE001
+            # 写诊断文件失败不影响采集结果，但要知道它失败了
+            _dt("P1", "run_collection", "profile_write_failed", {"error": str(exc)})
     ctrl.log(f"   JSON:   {writer.json_path}")
     ctrl.log(f"   MD:     {writer.md_path}")
     ctrl.log(f"   累计:   {len(writer.all_jobs)} 条")
