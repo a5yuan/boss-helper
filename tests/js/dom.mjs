@@ -169,6 +169,16 @@ export class El {
   querySelector(selector) {
     return this.querySelectorAll(selector)[0] || null;
   }
+
+  closest(selector) {
+    const chains = selector.split(',').map(splitChain);
+    let node = this;
+    while (node) {
+      if (chains.some(chain => matchesSimple(node, chain[chain.length - 1]))) return node;
+      node = node.parentElement;
+    }
+    return null;
+  }
 }
 
 export function el(tag, opts = {}) {

@@ -72,7 +72,7 @@ src.collector → server.tracer（仅函数内延迟 import）
 | 检索 | `search_url(criteria)` / `matches_criteria(url, criteria)` | URL / bool | 适配器 |
 | 等待 | `wait_results(timeout)` | `{ok, state, reason}`，`state` 为 `ready/login/timeout` | 适配器等待，引擎决定重连/重新导航 |
 | 列表 | `list_jobs()` | `{ok, jobs: JobCard[], reason}` | 适配器 |
-| 公司在线 | `probe_online(job_id)` | `{ok, online, source, reason, evidence}` | 适配器读页面，引擎用 `classify_online` 决策 |
+| 公司在线 | `probe_online(job_id)` / `probe_online_batch(job_ids)` | 单条 `{ok, online, source, reason, evidence}` / `{job_id: probe}` | 适配器读页面，引擎用 `classify_online` 决策；`probe_online_batch` 是可选优化，缺失或失败时引擎退回逐卡 `probe_online` |
 | 点击 | `click_card(job_id)` | `{ok, index, total, reason}` | 适配器 |
 | 详情 | `read_detail(job_id)` | 详情字典，至少含 `success`；成功时含 `title/company/salary/location/encrypt_job_id/platform` | 适配器 |
 | 聊天 | `open_chat(job_id)` / `open_conversation(hints)` / `chat_input_ready()` / `chat_url()` / `fill_greeting(text)` | `{ok, ...}` | 适配器（dispatch 调用） |
@@ -97,6 +97,7 @@ src.collector → server.tracer（仅函数内延迟 import）
 - **查重口径是 title + company + 区域**：列表阶段用 `areaDistrict`，详情阶段从 `location`（「城市·区域」）取区域；两边都取不到区域时回退旧口径（视为重复）。详情拿到 `encryptJobId` 后还会精确查一次，防止跨文件重复。
 - **手动路线**：`keyword_search=False` 时不会自动导航，依赖用户先在浏览器里搜索 / 滚动。
 - **在线标记的 `<!---->`**：公司离线时 `.boss-logo` 里的在线图标渲染成 Vue 注释节点 `<!---->`，DOM 里根本没有 `.boss-online-icon`。因此"图标不存在 + `row_text_len > 0`"才是离线；`row_text_len == 0` 说明公司行还没渲染出来，一律归 `unknown` 放行，不当作离线。
+- **在线探针按轮缓存**：引擎每轮在在线门禁前按批（最多 `BATCH_PROBE_SIZE=40`）调用可选的 `probe_online_batch`，结果只在本轮缓存；适配器没有该方法、批量调用异常或返回空字典时，本轮剩余卡片改回逐卡 `probe_online`，三态判定、计数与证据都不变。
 - **速度档位**：`slow` 沿用原安全模式节奏（Vue 滚动等待 600ms、DOM 点击延迟 300ms、点后 0.5s，平均约 4.7s/条，每 12 条休息 8~18s）；`normal` 450/200/0.3s，平均约 2.2s/条、每 25 条休息 4~8s；`fast` 250/100/0.1s，条间 0.3~0.8s、不滚动详情、不休息。改档位只改 `SPEED_PROFILES`，不要在 collector 里散落魔法数字。
 
 ### 智联招聘（`site="zhaopin"`）

@@ -1,6 +1,7 @@
 """注入 JS 加载器：从 src/js/*.js 读取脚本，支持占位符替换。
 
 约定：JS 文件中用 '__SID__' 作为 securityId 占位符、__EXTRA__ 作为可选片段占位符。
+批量探针用 __SIDS__ 注入 JSON 数组。
 调用处通过 subs 字典做字符串替换，例如：
     load_js("read_panel.js", {"'__SID__'": f"'{sid_e}'", "__EXTRA__": extra})
 """

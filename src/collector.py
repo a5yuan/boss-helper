@@ -27,7 +27,7 @@ from src.adapters.base import SearchCriteria
 from src.adapters.registry import create_adapter
 from src.config import get_config
 from src.control import ConsoleController
-from src.core.browser import BrowserManager
+from src.core.browser import BrowserManager, StopError
 from src.storage import events
 from src.storage.writer import OutputWriter
 from src.utils.browser_behavior import BrowserBehavior, resolve_speed
@@ -44,6 +44,9 @@ STALE_ROUNDS_BEFORE_RELOAD = 2
 MAX_LIST_RELOADS = 2
 # 刷新后只等这么久就比对列表，不再用适配器默认的 14s。
 RELOAD_WAIT_TIMEOUT = 5.0
+# 在线状态批量预取一次最多带多少张卡片：覆盖常见的一页 40 张，
+# 让整页只留一次 evaluate 往返；再大收益有限，反而让单次注入变重。
+BATCH_PROBE_SIZE = 40
 
 
 def _list_fingerprint(jobs):
@@ -99,6 +102,21 @@ def _interruptible_sleep(ctrl, seconds):
             if ctrl.should_stop():
                 return
         time.sleep(min(0.2, remaining))
+
+
+def _prefetch_online(batch_probe, sids):
+    """批量预取在线状态；失败返回空字典，由调用方退回逐卡探测。"""
+    try:
+        result = batch_probe(list(sids))
+    except StopError:
+        raise
+    except Exception as exc:
+        _dt("L5", "_prefetch_online", "exception",
+            {"exc_type": type(exc).__name__, "exc": str(exc)})
+        return {}
+    if not isinstance(result, dict):
+        return {}
+    return {str(k): v for k, v in result.items() if isinstance(v, dict)}
 
 
 def _current_url(browser):
@@ -690,6 +708,11 @@ def run_collection(count=20, safe_mode=True, fast=False, new_chrome=False,
             pending_reload_fp = None
             ctrl.log(f"   [*] 刷新后列表有变化（{len(jobs)} 张），继续提取")
 
+        # 在线状态批量预取：适配器支持时一次 evaluate 覆盖多张卡片，
+        # 失败就退回逐卡 probe_online。缓存只在本轮内有效。
+        probe_batch = getattr(adapter, "probe_online_batch", None)
+        online_cache = {}
+
         # 遍历当前列表中的岗位
         for card in jobs:
             if success_count >= count:
@@ -741,7 +764,24 @@ def run_collection(count=20, safe_mode=True, fast=False, new_chrome=False,
             # === 公司在线状态门禁：离线不点击卡片、不读详情 ===
             # 放在 processed_sids.add 之后，跳过的卡片本轮不会再被探测。
             _t0 = time.perf_counter()
-            probe = adapter.probe_online(sid)
+            if probe_batch is not None and sid not in online_cache:
+                lookahead = [sid]
+                for other in jobs:
+                    if len(lookahead) >= BATCH_PROBE_SIZE:
+                        break
+                    oid = other.get("job_id")
+                    if not oid or oid in processed_sids or oid in online_cache:
+                        continue
+                    lookahead.append(oid)
+                batch = _prefetch_online(probe_batch, lookahead)
+                if batch:
+                    online_cache.update(batch)
+                else:
+                    # 批量路径坏了，本轮不再逐卡重试
+                    probe_batch = None
+            probe = online_cache.pop(sid, None)
+            if probe is None:
+                probe = adapter.probe_online(sid)
             _t("probe", _t0)
             online_state = classify_online(probe)
             evidence = probe.get("evidence") if isinstance(probe.get("evidence"), dict) else {}

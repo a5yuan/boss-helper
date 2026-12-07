@@ -1,6 +1,7 @@
 (() => {
-    // 同步 IIFE：只读本地 DOM / Vue，不发任何请求，任何情况都返回 JSON 字符串。
-    const TARGET = '__SID__';
+    // 同步 IIFE：一次调用批量读取多张卡片的公司在线状态。
+    // 只读本地 DOM / Vue，不发任何请求，任何情况都返回 JSON 字符串。
+    const TARGETS = __SIDS__;
     const MAX_SCAN = 6000;  // 全页扫描上限，避免超大页面卡住 CDP
 
     // 固定键顺序：card_sel / row_sel / logo / logo_cls / span_scope / row_text_len / vue
@@ -13,8 +14,6 @@
         row_text_len: rowTextLen || 0,
         vue: (typeof vue === 'boolean') ? vue : null,
     });
-
-    const fail = (reason, ev) => JSON.stringify({ ok: false, reason: reason, evidence: ev });
 
     // 从元素上的 Vue 实例取 propsData.data（与 click_vue.js 一致）
     const readVueData = (el) => {
@@ -29,56 +28,8 @@
         }
     };
 
-    try {
-        let card = null;
-        let cardSel = '';
-        let vueData = null;
-
-        // ① 优先 .job-card-box。Vue 实例可能挂在卡片本身，也可能挂在父节点
-        //    （与 click_dom.js 的取法保持一致）。
-        const boxes = document.querySelectorAll('.job-card-box');
-        for (const el of boxes) {
-            const pd = readVueData(el) || readVueData(el.parentElement);
-            if (pd && pd.securityId === TARGET) {
-                card = el; cardSel = '.job-card-box'; vueData = pd; break;
-            }
-        }
-
-        // ② 再找 .job-card-wrap / .job-card，并记录命中的具体类名
-        if (!card) {
-            const list = document.querySelectorAll('.job-card-wrap,.job-card');
-            for (const el of list) {
-                const pd = readVueData(el) || readVueData(el.parentElement);
-                if (pd && pd.securityId === TARGET) {
-                    const cls = String(el.className || '');
-                    card = el;
-                    cardSel = cls.includes('job-card-wrap') ? '.job-card-wrap' : '.job-card';
-                    vueData = pd;
-                    break;
-                }
-            }
-        }
-
-        // ③ 兜底：有上限的全页扫描
-        if (!card) {
-            const all = document.querySelectorAll('*');
-            const n = Math.min(all.length, MAX_SCAN);
-            for (let i = 0; i < n; i++) {
-                const el = all[i];
-                const pd = readVueData(el);
-                if (pd && pd.securityId === TARGET) {
-                    card = el.closest('.job-card-box,.job-card-wrap,.job-card') || el;
-                    cardSel = 'full_scan';
-                    vueData = pd;
-                    break;
-                }
-            }
-        }
-
-        if (!card) {
-            return fail('card_not_found', makeEvidence('', '', false, '', 'none', 0, null));
-        }
-
+    // 单张卡片：判定顺序与逐卡版本完全一致（DOM 图标 > 行有文字 > Vue 布尔 > 失败）
+    const probeCard = (card, cardSel, vueData) => {
         // 公司行：a.boss-info 优先，退一步 .boss-info
         let row = card.querySelector('a.boss-info');
         let rowSel = row ? 'a.boss-info' : '';
@@ -114,20 +65,79 @@
 
         // 判定顺序：DOM 图标 > 公司行有文字即离线 > Vue 布尔字段兜底
         if (span) {
-            return JSON.stringify({ ok: true, online: true, source: 'dom', evidence: ev });
+            return { ok: true, online: true, source: 'dom', evidence: ev };
         }
         if (row && rowTextLen > 0) {
-            return JSON.stringify({ ok: true, online: false, source: 'dom', evidence: ev });
+            return { ok: true, online: false, source: 'dom', evidence: ev };
         }
         if (typeof vueOnline === 'boolean') {
-            return JSON.stringify({ ok: true, online: vueOnline, source: 'vue', evidence: ev });
+            return { ok: true, online: vueOnline, source: 'vue', evidence: ev };
         }
 
         // 行在但没文字 → row_empty；连行都没找到 → logo_missing。两者都交给 Python 按未知放行。
         const reason = row ? 'row_empty' : 'logo_missing';
-        return fail(reason, ev);
+        return { ok: false, reason: reason, evidence: ev };
+    };
+
+    try {
+        const wanted = new Set(TARGETS);
+        const found = {};  // sid -> {card, cardSel, vueData}
+
+        const stillMissing = () => TARGETS.filter(t => !found[t]);
+        const record = (el, cardSel, pd) => {
+            if (!pd || !wanted.has(pd.securityId) || found[pd.securityId]) return;
+            found[pd.securityId] = { card: el, cardSel: cardSel, vueData: pd };
+        };
+
+        // ① 优先 .job-card-box。Vue 实例可能挂在卡片本身，也可能挂在父节点
+        //    （与 click_dom.js 的取法保持一致）。
+        for (const el of document.querySelectorAll('.job-card-box')) {
+            if (!stillMissing().length) break;
+            record(el, '.job-card-box', readVueData(el) || readVueData(el.parentElement));
+        }
+
+        // ② 再找 .job-card-wrap / .job-card，并记录命中的具体类名
+        if (stillMissing().length) {
+            for (const el of document.querySelectorAll('.job-card-wrap,.job-card')) {
+                if (!stillMissing().length) break;
+                const pd = readVueData(el) || readVueData(el.parentElement);
+                if (!pd) continue;
+                const cls = String(el.className || '');
+                record(el, cls.includes('job-card-wrap') ? '.job-card-wrap' : '.job-card', pd);
+            }
+        }
+
+        // ③ 兜底：有上限的全页扫描，只补还没找到的 sid
+        if (stillMissing().length) {
+            const all = document.querySelectorAll('*');
+            const n = Math.min(all.length, MAX_SCAN);
+            for (let i = 0; i < n; i++) {
+                if (!stillMissing().length) break;
+                const el = all[i];
+                const pd = readVueData(el);
+                if (!pd || !wanted.has(pd.securityId) || found[pd.securityId]) continue;
+                record(el.closest('.job-card-box,.job-card-wrap,.job-card') || el, 'full_scan', pd);
+            }
+        }
+
+        // 每个请求的 sid 都要有一条探针；找不到卡片按 card_not_found 交回 Python 归 unknown
+        const probes = {};
+        for (const target of TARGETS) {
+            const hit = found[target];
+            if (!hit) {
+                probes[target] = {
+                    ok: false,
+                    reason: 'card_not_found',
+                    evidence: makeEvidence('', '', false, '', 'none', 0, null),
+                };
+            } else {
+                probes[target] = probeCard(hit.card, hit.cardSel, hit.vueData);
+            }
+        }
+
+        return JSON.stringify({ ok: true, probes: probes });
     } catch (e) {
         // 页面结构异常时返回明确失败，绝不向上抛，避免 Python 侧 json.loads 崩
-        return fail('js_error', makeEvidence('', '', false, '', 'none', 0, null));
+        return JSON.stringify({ ok: false, reason: 'js_error', probes: {} });
     }
 })()
