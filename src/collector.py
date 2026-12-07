@@ -231,6 +231,17 @@ def run_collection(count=20, safe_mode=True, fast=False, new_chrome=False,
     offline_count = 0        # 公司不在线、主动跳过
     online_unknown_count = 0 # 在线状态读不出、放行采集
 
+    # === 阶段计时（诊断）：跑完打一张表，回答「时间到底花在哪」 ===
+    # 之前只有总耗时，看不出是等页面、等 XHR 还是停顿。这里按阶段累加，
+    # 开销是每次 perf_counter，可忽略。
+    prof = {"list": 0.0, "probe": 0.0, "click": 0.0, "detail": 0.0,
+            "sleep": 0.0, "scroll": 0.0, "reload": 0.0}
+    prof_n = {"cards": 0, "skip_salary": 0, "skip_dup": 0,
+              "skip_offline": 0, "ok": 0, "fail": 0}
+
+    def _t(key: str, t0: float) -> None:
+        prof[key] += time.perf_counter() - t0
+
     def _record_collect() -> None:
         """写一条 collect 事件。写失败不影响采集收尾（events.record 自己兜住了）。"""
         try:
@@ -619,11 +630,15 @@ def run_collection(count=20, safe_mode=True, fast=False, new_chrome=False,
         prev_processed_count = processed_count
 
         # 每次循环开始都重新提取一次列表，确保数据是最新的
+        _t0 = time.perf_counter()
         jobs = adapter.list_jobs().get("jobs") or []
+        _t("list", _t0)
         if not jobs:
             ctrl.log("   [*] 页面上未探测到岗位，尝试向下滚动加载 ...")
+            _t0 = time.perf_counter()
             adapter.scroll_list()
             _interruptible_sleep(ctrl, 2)
+            _t("scroll", _t0)
             # 再次检查
             jobs = adapter.list_jobs().get("jobs") or []
             if not jobs:
@@ -664,6 +679,7 @@ def run_collection(count=20, safe_mode=True, fast=False, new_chrome=False,
                 if ctrl.should_stop():
                     break
 
+            prof_n["cards"] += 1
             sid = card.get("job_id")
             if not sid or sid in processed_sids:
                 continue
@@ -687,6 +703,7 @@ def run_collection(count=20, safe_mode=True, fast=False, new_chrome=False,
             if (salary_min is not None or salary_max is not None) and \
                     not salary_in_range(salary_desc, salary_min, salary_max):
                 skip_count += 1
+                prof_n["skip_salary"] += 1
                 ctrl.log(f"  [SKIP] 薪资不符: {job_name[:20]} ({salary_desc})")
                 _emit_progress()
                 continue
@@ -694,13 +711,16 @@ def run_collection(count=20, safe_mode=True, fast=False, new_chrome=False,
             # === 查重（title + company + 区域；区域缺失时回退旧口径）===
             if writer.is_duplicate(job_name, brand_name, card.get("area", "")):
                 skip_count += 1
+                prof_n["skip_dup"] += 1
                 ctrl.log(f"  [SKIP] 重复: {job_name[:20]} | {brand_name[:10]}")
                 _emit_progress()
                 continue
 
             # === 公司在线状态门禁：离线不点击卡片、不读详情 ===
             # 放在 processed_sids.add 之后，跳过的卡片本轮不会再被探测。
+            _t0 = time.perf_counter()
             probe = adapter.probe_online(sid)
+            _t("probe", _t0)
             online_state = classify_online(probe)
             evidence = probe.get("evidence") if isinstance(probe.get("evidence"), dict) else {}
             trace_data = {"sid": sid[:12], "brand": brand_name[:10]}
@@ -708,6 +728,7 @@ def run_collection(count=20, safe_mode=True, fast=False, new_chrome=False,
 
             if online_state == STATE_OFFLINE:
                 offline_count += 1
+                prof_n["skip_offline"] += 1
                 ctrl.log(
                     f"  [SKIP] 公司离线: {job_name[:20]} | {brand_name[:10]} | "
                     f"{format_evidence(probe)}"
@@ -729,7 +750,9 @@ def run_collection(count=20, safe_mode=True, fast=False, new_chrome=False,
 
             # 点击前的滚动位置不用记：回跳检测比的是 last_scroll_top 与点击后的位置
             # === 通过岗位 ID 精确点击卡片 (不再用名字匹配) ===
+            _t0 = time.perf_counter()
             click = adapter.click_card(sid)
+            _t("click", _t0)
             clicked, card_pos, card_total = click["ok"], click["index"], click["total"]
 
             if not clicked:
@@ -756,7 +779,9 @@ def run_collection(count=20, safe_mode=True, fast=False, new_chrome=False,
             ctrl.log(f"  [RUN] #{task_num}/{count} [{pos_info}] {job_name[:25]}", end="")
 
             # === Vue 面板直读（本地读取，仅从页面 Vue 状态提取）===
+            _t0 = time.perf_counter()
             detail = adapter.read_detail(sid)
+            _t("detail", _t0)
 
             if detail.get("success"):
                 # 详情拿到 encryptJobId 后再精确查一次，防止跨区域/跨文件重复
@@ -775,8 +800,12 @@ def run_collection(count=20, safe_mode=True, fast=False, new_chrome=False,
 
                 # === 数据读取后的延时等待（按速度档位，可被中止）===
                 if behavior.should_scroll_detail():
+                    _t0 = time.perf_counter()
                     adapter.scroll_detail()
+                    _t("scroll", _t0)
+                _t0 = time.perf_counter()
                 _interruptible_sleep(ctrl, behavior.get_browse_delay())
+                _t("sleep", _t0)
 
                 title = detail.get("title", "?")[:25]
                 salary = detail.get("salary", "?")
@@ -788,12 +817,14 @@ def run_collection(count=20, safe_mode=True, fast=False, new_chrome=False,
                 city = detail.get("location", "")
                 active = detail.get("boss_active", "")
 
+                prof_n["ok"] += 1
                 ctrl.log(" -> OK (vue)")
                 ctrl.log(f"  [>] #{success_count}/{count} (累计#{total_idx}) {title} | {company} | {salary} | {address_short} | {exp} | {degree} | {city} | {active}")
                 _emit_progress()
 
             else:
                 fail_count += 1
+                prof_n["fail"] += 1
                 err = detail.get("error", "未知")
                 msg = detail.get("message", "")
                 ctrl.log(f" -> 失败: {err}")
@@ -820,6 +851,7 @@ def run_collection(count=20, safe_mode=True, fast=False, new_chrome=False,
                 ctrl.log(f"   [*] 刷新 {reloads} 次仍无新岗位，判定列表已到底")
                 break
             reloads += 1
+            _t0 = time.perf_counter()
             reloaded = adapter.reload()
             if not reloaded.get("ok"):
                 reload_failed = True
@@ -828,6 +860,7 @@ def run_collection(count=20, safe_mode=True, fast=False, new_chrome=False,
             ctrl.log(f"   [*] 刷新列表（第 {reloads}/{MAX_LIST_RELOADS} 次），重新提取 ...")
             stale_rounds = 0
             adapter.wait_results()
+            _t("reload", _t0)
             continue
 
         # === for 结束后：如果没有任何进展（全部跳过），触发滚动加载更多 ===
@@ -858,6 +891,25 @@ def run_collection(count=20, safe_mode=True, fast=False, new_chrome=False,
         )
     ctrl.log("   -------")
     ctrl.log(f"   Vue面板直读(currentJob): {vue_hit} 次")
+
+    # === 阶段耗时表（诊断）：回答"时间花在哪"，比总耗时有用 ===
+    total_prof = sum(prof.values())
+    # 门槛按「有没有处理过卡片」而不是按耗时：全跳过但很快的运行同样需要这张表，
+    # 用时间当门槛会把最该看的情况（几秒跑完却一条没采到）漏掉。
+    if prof_n["cards"] > 0:
+        ctrl.log("   ------- 阶段耗时 -------")
+        # 每一行都打：这里本来就是为了看清「谁占了时间」，藏掉小项反而看不出全貌
+        for key, label in (("list", "扫列表"), ("probe", "探在线"), ("click", "点卡片"),
+                           ("detail", "读详情"), ("scroll", "滚动"),
+                           ("sleep", "人为延时"), ("reload", "刷新列表+等结果")):
+            ctrl.log(f"   {label:<10} {prof[key]*1000:7.0f} ms  {prof[key]/total_prof*100:4.0f}%")
+        n = prof_n
+        ctrl.log(f"   卡片 {n['cards']} 张：采到 {n['ok']}，失败 {n['fail']}，"
+                 f"薪资跳过 {n['skip_salary']}，重复 {n['skip_dup']}，离线 {n['skip_offline']}")
+        if n["cards"]:
+            ctrl.log(f"   平均 {total_prof / n['cards'] * 1000:.0f} ms/张  合计 {total_prof * 1000:.0f} ms")
+        _dt("P1", "run_collection", "profile",
+            {**{k: round(v, 2) for k, v in prof.items()}, **prof_n})
     ctrl.log(f"   JSON:   {writer.json_path}")
     ctrl.log(f"   MD:     {writer.md_path}")
     ctrl.log(f"   累计:   {len(writer.all_jobs)} 条")
