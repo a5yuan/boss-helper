@@ -31,8 +31,10 @@
         '.job-card-wrap,.job-card',
         '[class*="job-card"]',
     ];
+    let matchedCards = 0;
     for (const selector of SELECTORS) {
         const cards = document.querySelectorAll(selector);
+        matchedCards = cards.length;
         for (const card of cards) {
             // 父节点在前，保持与全量扫描相同的文档顺序
             collect(card.parentElement && card.parentElement.__vue__);
@@ -43,8 +45,12 @@
         if (jobs.length) break;
     }
 
-    // 回退路径：一条都没捞到说明页面结构换了，退回全量扫描，保证不哑火。
-    if (jobs.length === 0) {
+    // 回退路径。两种情况都要全量扫描：
+    // 1. 一条都没捞到，说明页面结构换了，保证不哑火；
+    // 2. 岗位数少于命中的卡片数，说明有些卡的 __vue__ 不在卡片本身或直接
+    //    父节点上，定向路径会静默漏卡。补齐比快更重要。
+    // seen 已去重，全量扫描不会重复输出。
+    if (jobs.length === 0 || jobs.length < matchedCards) {
         for (const el of document.querySelectorAll('*')) {
             collect(el.__vue__);
             if (jobs.length >= MAX_JOBS) break;

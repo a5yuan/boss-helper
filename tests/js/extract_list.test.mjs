@@ -134,6 +134,22 @@ test('回退：页面没有卡片 class 时仍能全量扫描取到岗位', () =
   assert.ok(calls.includes('*'), '回退路径必须调用 querySelectorAll("*")');
 });
 
+test('护栏：3 张卡里只有 2 张的 Vue 在预期位置时，全量扫描补齐第 3 条', () => {
+  const first = cardNode(job('g1'));
+  const second = cardNode(job('g2'));
+  const third = el('div', { className: 'job-card-box' });
+  const deep = el('span');
+  deep.__vue__ = vm(job('g3'));
+  third.append(deep);
+  const document = makeDocument([first, second, third]);
+  const calls = countQueries(document);
+
+  const result = runProbe(PROBE, { document });
+
+  assert.deepEqual(result.map(item => item.securityId), ['g1', 'g2', 'g3']);
+  assert.ok(calls.includes('*'), '岗位数少于命中卡片数时必须全量补齐');
+});
+
 test('主路径不做全量扫描：有卡片时不调用 querySelectorAll("*")', () => {
   const document = makeDocument([cardNode(job('s1')), cardNode(job('s2'))]);
   const calls = countQueries(document);
