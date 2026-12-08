@@ -23,6 +23,11 @@ else:
 
 SYSTEM_FILE = "screen_system.md"
 USER_FILE = "screen_user.md"
+EMAIL_USER_FILE = "screen_user_email.md"
+
+# 渠道：chat = BOSS / 智联这类聊天投递，email = 小红书笔记走邮件（ADR-0009）。
+# chat 是默认值，历史计划缓存键只认 chat 的哈希，不能变。
+CHANNELS = ("chat", "email")
 
 # user 模板 .format() 需要的键（13 个岗位字段 + resume）。
 # 多一个都会在运行期抛 KeyError，所以保存前对着这张表校验。
@@ -79,14 +84,62 @@ DEFAULT_USER = """## 求职者简历
   * 直接进入技术内容，不要客套，结尾不要反问问句堆叠
 - 简历中的真实姓名、手机号、邮箱、微信号、住址只用于你判断匹配度，禁止出现在 greeting 里。"""
 
+# 小红书笔记没有公司规模 / 融资阶段 / 行业，模板里整段省略，避免出现空括号；
+# 缺失字段由 screen._brief 填「未提供」，这里再要求模型不许脑补。
+DEFAULT_USER_EMAIL = """## 求职者简历
+{resume}
+
+## 小红书笔记
+- 标题：{title}
+- 作者或公司：{company}
+- 薪资：{salary}
+- 经验与学历：{experience} / {degree}
+- 地点：{location}
+- 技能标签：{skills}
+- 福利：{welfare}
+- 作者介绍：{intro}
+- 笔记正文：
+{jd}
+
+标注为「未提供」的字段表示笔记里没有这项信息，不要猜测或编造（例如公司规模、薪资区间、工作年限）；缺失不影响判断，按已有信息评估。
+
+## 输出要求
+严格输出这个 JSON 结构：
+{{"score": 0, "verdict": "apply", "reasons": [], "gaps": [], "greeting": ""}}
+
+- score：0-100 的匹配度整数
+- verdict：apply（值得投）/ maybe（可以聊）/ skip（不投）
+  * 硬性排除：笔记正文明确要求线下 / 现场面试或到岗面谈，或岗位本身就是实习（标题或岗位类型写明实习生 / 实习岗 / 暑期实习 / 日常实习）时，一律 skip，reasons 第一条写清命中点
+  * 以下不算排除，不得因此 skip：线上面试 / 视频面试 / 远程面试 / 可线下面试；实习证明 / 实习期薪资 / 实习经历；带实习生 / 实习生导师 / 非实习 / 社招
+- reasons：2-3 条，每条一句，必须引用笔记正文里的具体要求，说明为什么匹配
+- gaps：1-2 条主要不匹配点，没有就给空数组
+- greeting：邮件正文的开场段，2-4 句话。要求：
+  * 用「角色 + 技术栈」说明身份，例如「做 Agent 与 RAG 工程」，不写姓名
+  * 说清我做过什么可对应的事、想聊什么
+  * 至少提到笔记正文里的 1 个具体要求，并给出简历里能对应的事实
+  * 可以提作品集或 GitHub 链接，但不要编造链接
+  * 严禁出现真实姓名（含「X先生」「X女士」这类姓氏称呼）、手机号、邮箱、微信号、住址等任何联系方式
+  * 不堆形容词、不喊口号、不复述笔记标题
+  * 直接进入技术内容，不要客套，结尾不要反问问句堆叠
+- 简历中的真实姓名、手机号、邮箱、微信号、住址只用于你判断匹配度，禁止出现在 greeting 里。"""
+
+# 渠道 → 覆盖文件 / 默认模板。新增渠道只加一行，不在函数里写 if/else。
+USER_FILES = {"chat": USER_FILE, "email": EMAIL_USER_FILE}
+USER_TEMPLATES = {"chat": DEFAULT_USER, "email": DEFAULT_USER_EMAIL}
+
 __all__ = [
+    "CHANNELS",
     "DEFAULT_SYSTEM",
     "DEFAULT_USER",
+    "DEFAULT_USER_EMAIL",
+    "EMAIL_USER_FILE",
     "OUTPUT_FIELDS",
     "PROMPTS_DIR",
     "SYSTEM_FILE",
     "TEMPLATE_FIELDS",
+    "USER_FILES",
     "USER_FILE",
+    "USER_TEMPLATES",
     "is_custom",
     "load_prompts",
     "prompt_fingerprint",
@@ -135,10 +188,21 @@ def _read_override(name: str) -> str:
     return text
 
 
-def load_prompts() -> tuple[str, str]:
-    """当前生效的 ``(system, user)``：有覆盖用覆盖，没有用默认值。"""
+def _check_channel(channel: str) -> str:
+    if channel not in CHANNELS:
+        raise ValueError(f"channel 只能是 {' / '.join(CHANNELS)}，收到 {channel!r}")
+    return channel
+
+
+def load_prompts(channel: str = "chat") -> tuple[str, str]:
+    """当前生效的 ``(system, user)``：有覆盖用覆盖，没有用默认值。
+
+    系统提示词两个渠道共用；user 模板按渠道取，``chat`` 是默认值，
+    调用方不传 channel 时行为与渠道化之前完全一致。
+    """
+    channel = _check_channel(channel)
     system = _read_override(SYSTEM_FILE) or DEFAULT_SYSTEM
-    user = _read_override(USER_FILE) or DEFAULT_USER
+    user = _read_override(USER_FILES[channel]) or USER_TEMPLATES[channel]
     return system, user
 
 
@@ -149,14 +213,22 @@ def is_custom(part: str) -> bool:
     return bool(_read_override(SYSTEM_FILE if part == "system" else USER_FILE))
 
 
-def prompt_fingerprint() -> str:
+def prompt_fingerprint(channel: str = "chat") -> str:
     """生效提示词的指纹，进计划缓存键。
 
     两半一起哈希：用户常改的是 user 模板里的判定规则，只哈希 system 等于
     缓存永远不失效（AI 内容配置子系统「已知陷阱」）。
+
+    ``chat`` 的哈希载荷保持 ``system + "\\x00" + user`` 不变——历史计划的
+    ``prompt_hash`` 就是这个值。其他渠道前缀 ``channel + "\\x00"``，
+    保证 email 与 chat 永不撞车，也就不会互相复用缓存。
     """
-    system, user = load_prompts()
-    return hashlib.sha256((system + "\x00" + user).encode("utf-8")).hexdigest()[:12]
+    channel = _check_channel(channel)
+    system, user = load_prompts(channel)
+    payload = system + "\x00" + user
+    if channel != "chat":
+        payload = channel + "\x00" + payload
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:12]
 
 
 def template_fields(text: str) -> list[str]:

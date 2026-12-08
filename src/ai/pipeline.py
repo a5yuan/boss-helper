@@ -11,7 +11,7 @@ from src.ai.client import LLMClient
 from src.ai.exclude import check_job, exclusion_result
 from src.ai.prompts import prompt_fingerprint
 from src.ai.resume import ResumeError, ResumeLibrary, load_resume
-from src.ai.screen import screen_jobs
+from src.ai.screen import channel_for_job, channel_for_platform, screen_jobs
 from src.config import load_ai_config, platform_of_output_file
 from src.storage import events
 
@@ -172,7 +172,14 @@ def build_plan(source_path: str, limit: int | None = None, min_score: int | None
     targets = jobs[:limit] if limit is not None else jobs
     min_score = ai_cfg["min_score"] if min_score is None else min_score
     out_path = plan_path_for(source_path)
-    prompt_hash = prompt_fingerprint()
+    platform = platform_of_output_file(source_path) or ""
+    # 渠道优先按采集文件所在平台决定：xhs 用 email 模板，其余用 chat。
+    # 文件被挪出 output/{platform}/ 时路径推不出平台，这时看第一条岗位自带的
+    # platform，避免小红书计划悄悄套用 chat 模板和它的缓存键。
+    # 指纹因此随渠道变化，email 计划不会借到 chat 的缓存条目。
+    channel = (channel_for_platform(platform) if platform
+               else channel_for_job(jobs[0]) if jobs else "chat")
+    prompt_hash = prompt_fingerprint(channel)
     model = ai_cfg["model"]
 
     # ---- 简历来源 ----
@@ -235,11 +242,12 @@ def build_plan(source_path: str, limit: int | None = None, min_score: int | None
     results = dict(prefiltered)
     if pending:
         client = LLMClient.from_config()
-        client.platform = platform_of_output_file(source_path) or ""
+        client.platform = platform
         client.kind = "screen"
         log(f"[*] 待分析 {len(pending)} 条，模型 {ai_cfg['model']}")
         screened = screen_jobs(client, [job for _, job in pending], resume_for, limit=None,
-                              concurrency=ai_cfg["concurrency"], on_event=log)
+                              concurrency=ai_cfg["concurrency"], on_event=log,
+                              channel=channel)
         for (i, _job), res in zip(pending, screened):
             results[i] = res
     else:
@@ -288,6 +296,7 @@ def build_plan(source_path: str, limit: int | None = None, min_score: int | None
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "source_file": os.path.basename(source_path),
         "model": model,
+        "channel": channel,
         "resume_hash": resume_hash,
         "prompt_hash": prompt_hash,
         "min_score": min_score,

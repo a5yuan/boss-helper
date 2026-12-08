@@ -71,6 +71,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- AI 筛选提示词按渠道分叉：`load_prompts` / `prompt_fingerprint` 新增 `channel`（`chat` 默认、`email`），`chat` 的模板与指纹载荷字节不变，历史计划继续复用；`email`（小红书笔记）走独立的 `DEFAULT_USER_EMAIL` / `prompts/screen_user_email.md`，缺失字段填「未提供」，招呼语改为邮件正文开场段。`build_plan` 按采集文件所在平台选渠道并把 `channel` 写进计划，email 计划不会借到 chat 的缓存条目
 - 公司在线探针改为按批预取：适配器新增可选的 `probe_online_batch(job_ids)`，每轮一次 evaluate 覆盖最多 40 张卡片，三态判定与证据不变；适配器未实现、批量异常或返回空时自动退回逐卡 `probe_online`（2026-12-07）
 - 统计页主指标从「总投递数（只算 `submitted`）」改成「草稿填写数」，送达数退到副标题（ADR-0004）。原因：BOSS 全走 `prefill_chat`，一天填 25 份草稿，而顶部只显示智联那 1 条送达——数字不动、人却在干活，看着像统计坏了。标题刻意不叫「投递数」：那 25 份草稿一家公司都没收到
 - 「成功率」改名「动作完成率」：原口径的分母本身就等于分子加上失败数，只要不报错就恒 100%，它测的是有没有报错，不是投得成不成。改成真实口径需要「草稿到底发出去没有」的数据，BOSS 现在拿不到

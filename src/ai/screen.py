@@ -12,17 +12,49 @@ from src.ai.client import AuthError, RateLimitError
 from src.ai.prompts import load_prompts
 from src.ai.resume import resume_digest
 
+# 小红书笔记没有薪资 / 公司字段，投递走邮件（ADR-0009）。
+EMAIL_PLATFORM = "xhs"
+EMAIL_SOURCE = "xhs-note"
 
-def _brief(job: dict, jd_limit: int = 1200) -> dict:
+
+def channel_for_platform(platform: str | None) -> str:
+    """平台名 → 渠道。``xhs`` 走 email，其余（含 None / 未知）走 chat。"""
+    return "email" if (platform or "").strip().lower() == EMAIL_PLATFORM else "chat"
+
+
+def channel_for_job(job: dict) -> str:
+    """单条岗位 → 渠道。
+
+    优先看适配器写进详情结果的 ``platform``；兼容只有 ``source`` 的
+    旧采集文件（``xhs-note``）。缺字段或未知值都按 chat 处理。
+    """
+    if channel_for_platform(job.get("platform")) == "email":
+        return "email"
+    if (job.get("source") or "").strip().lower() == EMAIL_SOURCE:
+        return "email"
+    return "chat"
+
+
+def _brief(job: dict, jd_limit: int = 1200, channel: str | None = None) -> dict:
+    """模板填充字段。显式 channel 优先，否则按岗位自身推断。
+
+    chat 分支必须与渠道化之前逐字段一致；email 分支把笔记里不存在的
+    字段标成「未提供」，薪资的采集占位符「面议」也算缺失。
+    """
+    channel = channel_for_job(job) if channel is None else channel
+    email = channel == "email"
+    salary = job.get("salary") or ""
+    if email and salary in ("", "面议"):
+        salary = "未提供"
     return {
         "title": job.get("title") or "",
-        "company": job.get("company") or "",
+        "company": job.get("company") or ("未提供" if email else ""),
         "stage": job.get("company_stage") or "",
         "scale": job.get("company_scale") or "",
         "industry": f" · {job['industry']}" if job.get("industry") else "",
-        "salary": job.get("salary") or "",
-        "experience": job.get("experience") or "不限",
-        "degree": job.get("degree") or "不限",
+        "salary": salary,
+        "experience": job.get("experience") or ("未提供" if email else "不限"),
+        "degree": job.get("degree") or ("未提供" if email else "不限"),
         "location": job.get("location") or "",
         "skills": "、".join(job.get("skills") or []) or "未标注",
         "welfare": "、".join((job.get("welfare") or [])[:8]) or "未标注",
@@ -35,13 +67,17 @@ def _blank_result(reason: str) -> dict:
     return {"score": 0, "verdict": "skip", "reasons": [reason], "gaps": [], "greeting": ""}
 
 
-def analyze_job(client, job: dict, resume_text: str) -> dict:
-    """单条岗位：一次模型调用，返回 score/verdict/reasons/gaps/greeting。"""
+def analyze_job(client, job: dict, resume_text: str, channel: str | None = None) -> dict:
+    """单条岗位：一次模型调用，返回 score/verdict/reasons/gaps/greeting。
+
+    channel 不传时按岗位自身推断；chat 岗位与渠道化之前完全一致。
+    """
     if not (job.get("jd") or "").strip():
         return _blank_result("详情页没有 JD 正文（可能脱敏或未加载），无法判断，建议重新采集")
 
-    brief = _brief(job)
-    system, user_tmpl = load_prompts()
+    channel = channel_for_job(job) if channel is None else channel
+    brief = _brief(job, channel=channel)
+    system, user_tmpl = load_prompts(channel)
     user = user_tmpl.format(resume=resume_digest(resume_text), **brief)
     data = client.chat_json([
         {"role": "system", "content": system},
@@ -65,11 +101,12 @@ def analyze_job(client, job: dict, resume_text: str) -> dict:
 
 
 def screen_jobs(client, jobs: list, resume_for, limit: int | None = None,
-                concurrency: int = 4, on_event=None) -> list:
+                concurrency: int = 4, on_event=None, channel: str | None = None) -> list:
     """并发筛选。
 
     resume_for(job) -> (label, 简历正文)：每个岗位可以用不同的简历，
     由调用方决定路由规则（见 ResumeLibrary.pick）。
+    channel 传 None 时逐条按岗位推断，调用方也可整批指定。
     返回与 jobs 同序的结果列表，每项带 resume 字段。
     """
     targets = jobs[:limit] if limit else list(jobs)
@@ -80,7 +117,7 @@ def screen_jobs(client, jobs: list, resume_for, limit: int | None = None,
         idx, job = idx_job
         try:
             label, text = resume_for(job)
-            data = analyze_job(client, job, text)
+            data = analyze_job(client, job, text, channel=channel)
             data["resume"] = label
             return idx, data, None
         except (AuthError, RateLimitError):
