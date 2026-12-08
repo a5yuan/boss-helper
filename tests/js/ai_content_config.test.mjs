@@ -22,7 +22,7 @@ import {
 
 const row = (over = {}) => ({
   label: "",
-  path: "D:/简历/a.md",
+  path: "D:/path/to/resumes/a.md",
   keywordsText: "",
   exists: true,
   ...over,
@@ -56,22 +56,22 @@ test("关键词：数组 → 字符串是逗号加空格，空项不留逗号", 
 });
 
 test("路径：Windows 反斜杠和无扩展名的名字都能取出文件名", () => {
-  assert.equal(fileNameOf("D:\\简历\\张三_前端.md"), "张三_前端.md");
-  assert.equal(fileNameOf("D:/简历/张三_前端.md"), "张三_前端.md");
-  assert.equal(defaultLabelForPath("D:/简历/张三_Agent开发.md"), "张三_Agent开发");
-  assert.equal(defaultLabelForPath("D:/简历/README"), "README");
+  assert.equal(fileNameOf("D:\\简历\\示例用户_前端.md"), "示例用户_前端.md");
+  assert.equal(fileNameOf("D:/path/to/resumes/示例用户_前端.md"), "示例用户_前端.md");
+  assert.equal(defaultLabelForPath("D:/path/to/resumes/示例用户_Agent开发.md"), "示例用户_Agent开发");
+  assert.equal(defaultLabelForPath("D:/path/to/resumes/README"), "README");
 });
 
 test("标签：空标签回退文件名（默认项按标签路由，空串会落到第一条）", () => {
   assert.equal(resumeLabel({ label: " 前端 ", path: "D:/x/b.md" }), "前端");
-  assert.equal(resumeLabel({ label: "", path: "D:/x/张三_前端.md" }), "张三_前端");
+  assert.equal(resumeLabel({ label: "", path: "D:/x/示例用户_前端.md" }), "示例用户_前端");
   assert.equal(resumeLabel({ label: "   ", path: "D:/x/Agent.md" }), "Agent");
 });
 
 test("路径省略：短路径原样返回，长路径中间省略且不超长", () => {
-  const short = "D:/简历/张三_Agent.md";
+  const short = "D:/path/to/resumes/示例用户_Agent.md";
   assert.equal(ellipsisMiddle(short, 48), short);
-  const long = "D:/桌面/我的资料/简历/简历库/张三_Agent开发工程师_简历_2026.10_优化版.md";
+  const long = "D:/path/to/resume-library/示例用户_Agent开发工程师_简历_2026.10_优化版.md";
   const cut = ellipsisMiddle(long, 30);
   assert.equal(cut.length, 30);
   assert.ok(cut.includes("…"), cut);
@@ -115,13 +115,13 @@ test("保存前校验：空列表不许保存，有路径就允许（不存在�
 
 test("PUT body：关键词从字符串拆成数组，默认项按下标取标签", () => {
   const rows = [
-    row({ label: "", path: "D:/简历/张三_Agent.md", keywordsText: "agent, rag,llm" }),
-    row({ label: "前端", path: "D:/简历/张三_前端.md", keywordsText: "前端，vue" }),
+    row({ label: "", path: "D:/path/to/resumes/示例用户_Agent.md", keywordsText: "agent, rag,llm" }),
+    row({ label: "前端", path: "D:/path/to/resumes/示例用户_前端.md", keywordsText: "前端，vue" }),
   ];
   assert.deepEqual(buildResumesPayload(rows, 1), {
     resumes: [
-      { label: "张三_Agent", path: "D:/简历/张三_Agent.md", keywords: ["agent", "rag", "llm"] },
-      { label: "前端", path: "D:/简历/张三_前端.md", keywords: ["前端", "vue"] },
+      { label: "示例用户_Agent", path: "D:/path/to/resumes/示例用户_Agent.md", keywords: ["agent", "rag", "llm"] },
+      { label: "前端", path: "D:/path/to/resumes/示例用户_前端.md", keywords: ["前端", "vue"] },
     ],
     default_resume: "前端",
   });

@@ -94,7 +94,7 @@ export function resumeLabel(row: { label?: string; path?: string }): string {
 }
 
 /**
- * 路径过长时中间省略（`D:/…/张三_Agent.md`）。
+ * 路径过长时中间省略（`D:/…/示例用户_Agent.md`）。
  *
  * 头尾两端比中间有用：头是盘符和一级目录，尾是文件名。所以尾部留大头。
  * 返回长度不会超过 `max`（短于 `max` 的原样返回）。
