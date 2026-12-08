@@ -167,6 +167,43 @@ class TestUpdateAndClear(StoreCase):
         secrets_store.clear_secrets()  # 不该抛异常
 
 
+class TestSmtpSection(StoreCase):
+    """smtp 段：往返、缺段时不给键、嵌套合并不抹掉 AI 凭据。"""
+
+    def test_smtp_roundtrip_keeps_types(self):
+        data = {"api_key": "sk-1", "smtp": {"host": "smtp.example.com", "port": 465,
+                                            "user": "me@example.com", "password": "授权码",
+                                            "use_tls": True, "sender_name": "张三"}}
+        secrets_store.save_secrets(data)
+        loaded = secrets_store.load_secrets()
+        self.assertEqual(loaded["smtp"], data["smtp"])
+        self.assertEqual(loaded["smtp"]["port"], 465)
+        self.assertIs(loaded["smtp"]["use_tls"], True)
+
+    def test_no_smtp_key_when_section_absent(self):
+        secrets_store.save_secrets({"api_key": "sk-1"})
+        self.assertNotIn("smtp", secrets_store.load_secrets())
+
+    def test_unknown_smtp_fields_dropped(self):
+        secrets_store.save_secrets({"smtp": {"host": "h", "乱七八糟": "x"}})
+        self.assertNotIn("乱七八糟", secrets_store.load_secrets()["smtp"])
+
+    def test_update_smtp_merges_without_wiping_ai_fields(self):
+        secrets_store.save_secrets({"api_key": "sk-1", "model": "m1",
+                                    "smtp": {"host": "h1", "user": "u1"}})
+        secrets_store.update_secrets({"smtp": {"password": "p1"}})
+        loaded = secrets_store.load_secrets()
+        self.assertEqual(loaded["api_key"], "sk-1")
+        self.assertEqual(loaded["model"], "m1")
+        self.assertEqual(loaded["smtp"], {"host": "h1", "user": "u1", "password": "p1"})
+
+    def test_update_smtp_skips_none(self):
+        secrets_store.save_secrets({"smtp": {"host": "h1", "password": "p1"}})
+        secrets_store.update_secrets({"smtp": {"host": None, "user": "u2"}})
+        self.assertEqual(secrets_store.load_secrets()["smtp"],
+                         {"host": "h1", "password": "p1", "user": "u2"})
+
+
 class TestSecretsPath(unittest.TestCase):
     def test_uses_appdata_when_present(self):
         with mock.patch.dict(os.environ, {"APPDATA": r"C:\Users\someone\AppData\Roaming"}):

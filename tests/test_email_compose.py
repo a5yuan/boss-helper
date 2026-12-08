@@ -192,13 +192,17 @@ class TestReviewPageEmailPreview(unittest.TestCase):
         self.assertRegex(self.src, r'id="email-send"[^>]*title="[^"]*P4[^"]*SMTP')
 
     def test_no_smtplib_anywhere(self):
-        """P3 不引入发送实现：server/ 与 src/email/ 都搜不到 smtplib。"""
+        """compose 只拼字符串：server/ 与 src/email/compose.py 都搜不到 smtplib。
+
+        P4 的发送实现只允许待在 ``src/email/sender.py``，不回头污染这两处。
+        """
         targets = []
-        for folder in (os.path.join(ROOT, "server"), os.path.join(ROOT, "src", "email")):
+        for folder in (os.path.join(ROOT, "server"),):
             for dirpath, _dirnames, filenames in os.walk(folder):
                 for name in filenames:
                     if name.endswith((".py", ".html")):
                         targets.append(os.path.join(dirpath, name))
+        targets.append(os.path.join(ROOT, "src", "email", "compose.py"))
         self.assertTrue(targets)
         for path in targets:
             with open(path, "r", encoding="utf-8") as f:

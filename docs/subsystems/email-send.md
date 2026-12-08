@@ -1,0 +1,98 @@
+# 子系统：邮件发送
+
+改动 SMTP 凭据读取、发送闸门、发信与发送记录之前读本文件。决策背景见
+[ADR-0009](../adr/0009-xiaohongshu-email-channel.md) 第 3 节。
+
+## 职责
+
+把一份复核后的邮件草稿（`src/email/compose.py` 的产物）**安全地发出去**：
+
+1. `guard.check_send`：纯逻辑闸门，判断这封信能不能发（收件人去重、同域每天 1 封、
+   每日上限、最小间隔）；
+2. `sender.send_mail`：按三层凭据连 SMTP 发信，把失败翻译成中文分类；
+3. `sender.record_sent` / `load_history`：`output/email_sent.jsonl` 的追加与读取。
+
+**不负责**：生成草稿（`compose.py`）、前端交互与「全部发送」按钮（P5）、
+投递状态机（`tracking.json`）、AI 评分。也不负责自动重试。
+
+## 不变量
+
+- **失败不自动重试**。ADR-0009 第 3 节：重试最容易触发风控。`sender.py` 里不出现重试循环，
+  失败就是一次失败，由人决定要不要再发。
+- **发送前必须人工确认**。CLI 默认交互确认，`--yes` 才跳过；P5 的「全部发送」是唯一的
+  批量入口。AI 判 `apply` 不等于发信。
+- **同一收件邮箱只发一次**（永久）。去重看的是历史里的成功行，不看时间窗口。
+- **收件人被服务器拒收后不再重试**。历史上的失败行 `category == "recipient"` 时，
+  同一地址直接拒（`recipient_hard_failed`）。`network` / `unknown` 是临时问题，
+  允许重试，不能因为一次网络抖动永久拉黑一个地址。
+- **同一公司域每天最多 1 封**。按 `@` 后域名判断，当天已发过就拒。
+- **每天硬上限**，默认 10 封。超了拒发并记账（`record_sent` 照样写一行 `ok=False`）。
+- **凭据三层整层取一**：环境变量 `BOSS_SMTP_*` > `secrets.dat` 的 `smtp` 段 >
+  `config.yaml` 的 `email` 段。命中哪层整层用它，不跨层拼。
+- **密码不落日志**。`load_email_config()` 的返回值里有密码，但 CLI 的 `config show`、
+  tracer、异常消息里都不出现明文。
+- **附件只带 1 个 PDF**；视频扩展名一律拒发并提示走正文链接。
+- **正文不放追踪像素、不带统计链接**。
+
+## 依赖方向
+
+```
+src/email/__main__.py  →  src/email/guard.py, src/email/sender.py, src/config.py
+src/email/sender.py    →  src/config.py（load_email_config / output_base_dir）, 标准库 smtplib
+src/email/guard.py     →  只依赖标准库（datetime），不做 I/O
+src/config.py          →  src/email/guard.py（默认值）, src/utils/secrets_store.py
+src/utils/secrets_store.py →  只依赖标准库
+```
+
+`src/email/` 不得在模块顶层 import `server.*`；写 tracer 时在函数内延迟 import。
+`compose.py` 仍然只拼字符串，不许出现 `smtplib`。
+
+## 关键文件
+
+| 文件 | 作用 |
+|---|---|
+| `src/email/guard.py` | `check_send` 纯逻辑闸门与默认值（10 封 / 60 秒） |
+| `src/email/sender.py` | `send_mail`、`record_sent`、`load_history`、`sent_log_path` |
+| `src/email/compose.py` | 草稿生成（P3，只读本模块的输入） |
+| `src/config.py`（`load_email_config`） | SMTP 三层解析的唯一入口 |
+| `src/utils/secrets_store.py` | `smtp` 段的 DPAPI 存取 |
+| `src/email/__main__.py` | `python -m src.email check/send/config` 自测入口 |
+
+## 已知陷阱
+
+- **主邮箱信誉是全局的**。一次群发被判定 spam，之后所有正常邮件都受影响，所以闸门宁可
+  拒发也不放行：`history` 行缺 `ok` 键按「发过」处理。
+- **历史按 `ok` 和 `category` 分开用**。`record_sent` 的失败行照样写进 JSONL 用于排查。
+  `check_send` 只把 `ok` 为真的行算作「发过」（不占每日额度、也不占去重），但
+  `category == "recipient"` 的失败行会让同一地址永久拒发；旧记录没有 `category`
+  键，按临时失败处理，避免升级后误拉黑。
+- **坏行跳过**。`load_history` 遇到坏 JSON / 非 dict 行跳过，跳过数 > 0 时留一条 tracer；
+  读文件失败不能拖垮发送流程。
+- **时区**。历史里的 `at` 带时区时先转本地墙钟再比较，否则与 naive 的 `now` 比较会抛
+  `TypeError`。
+- **附件必须存在**。缺文件时直接拒发，不能静默发一封没有简历的信；视频 / 非 PDF
+  同样在连 SMTP 之前就拦下。
+
+## 测试方式
+
+全部 mock，不发真邮件：
+
+```bash
+python -m unittest tests.test_email_guard tests.test_email_sender tests.test_email_config tests.test_email_cli -v
+```
+
+手动步骤（不真发）：
+
+```bash
+# 看生效配置（密码只显示已配置/未配置）
+python -m src.email config show
+
+# 把凭据写进加密存储；环境变量层优先级更高时会提示这次不生效
+python -m src.email config set --host smtp.example.com --port 465 --user me@example.com --password 授权码
+
+# 只过闸门，不发送；ok 退出 0，拒绝退出 2
+python -m src.email check --draft output/email_draft.json
+
+# 过闸门 + 交互确认后发送；--yes 跳过确认
+python -m src.email send --draft output/email_draft.json
+```
