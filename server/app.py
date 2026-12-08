@@ -23,6 +23,8 @@ from src.adapters.registry import create_adapter
 from src.config import (
     DEFAULT_PLATFORM,
     get_config,
+    load_ai_config,
+    load_email_config,
     load_start_params,
     save_config,
     save_start_params,
@@ -1268,6 +1270,7 @@ def api_review_page():
 # ── 邮件草稿预览（P3：只生成 + 只读预览，发送在 P4） ─────────────────────
 
 # 示例数据只用于让复核页把字段都显示出来，不代表真实岗位。
+# 仓库会公开分享，示例里不能写作者的真实姓名、真实邮箱或本机路径。
 _SAMPLE_EMAIL_NOTE = {
     "note_id": "sample-note-001",
     "to": "hr@example.com",
@@ -1275,26 +1278,62 @@ _SAMPLE_EMAIL_NOTE = {
     "company": "某 AI 创业公司",
     "text": "我们在招聘 AI 应用后端工程师，主要负责 Agent 与 RAG 应用，"
             "要求熟悉 Python、FastAPI，有向量检索和后端服务经验。",
-    "links": {
-        "github": "https://github.com/a5yuan",
-        "video": "https://example.com/video/demo-agent",
-    },
+    "links": {"video": "https://example.com/video/demo-agent"},
     "attachments": [],
     "meta": {"base": "上海", "source": "xhs"},
 }
-_SAMPLE_EMAIL_RESUME = "C:/Users/yuan/Documents/张三_简历.pdf"
-_SAMPLE_EMAIL_CFG = {"sender_name": "张三", "github": "https://github.com/a5yuan"}
+_PLACEHOLDER_RESUME = "C:/path/to/resume.pdf"
+_PLACEHOLDER_SENDER = "示例用户"
+_PLACEHOLDER_GITHUB = "https://github.com/example"
+
+
+def _preview_email_inputs() -> tuple[str, dict]:
+    """示例草稿用的简历路径与发件人配置。
+
+    优先读用户自己的 ``config.yaml``：``ai.resumes`` 的默认项、否则首项，
+    最后回落到 ``ai.resume_path``；只取 ``.pdf``，因为邮件附件只收 PDF
+    （ADR-0009），配置里的 md 简历不能当附件。署名与 GitHub 取 ``email`` 段。
+    任何一项读不到就用纯占位符，不把作者的个人信息写进公开代码。
+    """
+    try:
+        ai_cfg = load_ai_config()
+    except Exception as exc:  # noqa: BLE001 - 配置文件是外部输入，失败必须降级
+        tracer.entry("app.py:_preview_email_inputs", "读取简历配置失败，改用占位路径",
+                     {"error": str(exc)}, scope="error")
+        ai_cfg = {}
+    try:
+        email_cfg = load_email_config()
+    except Exception as exc:  # noqa: BLE001
+        tracer.entry("app.py:_preview_email_inputs", "读取邮件配置失败，改用占位署名",
+                     {"error": str(exc)}, scope="error")
+        email_cfg = {}
+
+    default_label = str(ai_cfg.get("default_resume") or "")
+    entries = [e for e in (ai_cfg.get("resumes") or [])
+               if isinstance(e, dict) and str(e.get("path") or "").strip()]
+    entries.sort(key=lambda e: str(e.get("label") or "") != default_label)
+    candidates = [str(e.get("path") or "").strip() for e in entries]
+    candidates.append(str(ai_cfg.get("resume_path") or "").strip())
+    resume = next((p for p in candidates if p.lower().endswith(".pdf")), "")
+
+    cfg = {
+        "sender_name": email_cfg.get("sender_name") or _PLACEHOLDER_SENDER,
+        "github": email_cfg.get("github") or _PLACEHOLDER_GITHUB,
+    }
+    return resume or _PLACEHOLDER_RESUME, cfg
 
 
 @app.get("/api/email/preview")
 def api_email_preview():
     """邮件草稿只读预览。
 
-    P3 只生成和预览，SMTP 发送在 P4，这里不发任何邮件，也不读配置。
+    P3 只生成和预览，SMTP 发送在 P4，这里不发任何邮件。
+    示例数据优先用用户配置，没有配置时用占位符。
     """
     from src.email.compose import build_draft
 
-    draft = build_draft(_SAMPLE_EMAIL_NOTE, _SAMPLE_EMAIL_RESUME, _SAMPLE_EMAIL_CFG)
+    resume, cfg = _preview_email_inputs()
+    draft = build_draft(_SAMPLE_EMAIL_NOTE, resume, cfg)
     result = dict(draft)
     result["sample"] = True
     result["send_available"] = False

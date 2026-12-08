@@ -5,13 +5,16 @@
 """
 import os
 import unittest
+from unittest import mock
 
 from src.email.compose import build_draft
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REVIEW_PAGE = os.path.join(ROOT, "server", "review.html")
-RESUME = "C:/docs/张三_简历.pdf"
-GITHUB = "https://github.com/a5yuan"
+APP_PY = os.path.join(ROOT, "server", "app.py")
+COMPOSE_PY = os.path.join(ROOT, "src", "email", "compose.py")
+RESUME = "C:/docs/示例用户_简历.pdf"
+GITHUB = "https://github.com/example-user"
 
 
 def _note(**overrides) -> dict:
@@ -32,10 +35,10 @@ def _note(**overrides) -> dict:
 class TestBuildDraft(unittest.TestCase):
     def test_normal_note(self):
         """a. 正常笔记：主题带岗位名，正文带简历文件名与 GitHub 链接。"""
-        draft = build_draft(_note(), RESUME, {"sender_name": "张三"})
+        draft = build_draft(_note(), RESUME, {"sender_name": "示例用户"})
         self.assertTrue(draft["ok"], draft.get("error"))
         self.assertIn("AI 应用后端工程师", draft["subject"])
-        self.assertIn("张三_简历.pdf", draft["body"])
+        self.assertIn("示例用户_简历.pdf", draft["body"])
         self.assertIn(GITHUB, draft["body"])
         self.assertEqual(draft["attachments"], [RESUME])
         self.assertEqual(draft["to"], "hr@example.com")
@@ -115,16 +118,61 @@ class TestBuildDraft(unittest.TestCase):
 
 
 class TestEmailPreviewEndpoint(unittest.TestCase):
-    def test_preview_returns_sample_draft(self):
-        """h. 只读预览接口返回示例草稿，并明确不提供发送。"""
+    def _preview(self, ai_cfg=None, email_cfg=None) -> dict:
+        """固定 config 读取结果，避免本机 config.yaml 影响断言。"""
         from server import app as server_app
 
-        result = server_app.api_email_preview()
+        with mock.patch.object(server_app, "load_ai_config", return_value=ai_cfg or {}), \
+                mock.patch.object(server_app, "load_email_config",
+                                  return_value=email_cfg or {}):
+            return server_app.api_email_preview()
+
+    def test_preview_returns_sample_draft(self):
+        """h. 没有配置时返回示例草稿，用占位符而不是作者个人信息。"""
+        result = self._preview()
         self.assertTrue(result["ok"], result.get("error"))
         self.assertIs(result["sample"], True)
         self.assertIs(result["send_available"], False)
         self.assertTrue(result["subject"].strip())
         self.assertTrue(result["body"].strip())
+        self.assertEqual(result["attachments"], ["C:/path/to/resume.pdf"])
+        self.assertIn("示例用户", result["body"])
+
+    def test_preview_prefers_configured_resume_and_signature(self):
+        """h. 有配置时优先用 default_resume 的 PDF、email 段的署名与 GitHub。"""
+        result = self._preview(
+            ai_cfg={
+                "resumes": [
+                    {"label": "前端", "path": "D:/path/to/frontend.pdf"},
+                    {"label": "后端", "path": "D:/path/to/backend.pdf"},
+                ],
+                "default_resume": "后端",
+                "resume_path": "D:/path/to/fallback.pdf",
+            },
+            email_cfg={"sender_name": "配置用户", "github": "https://github.com/configured"},
+        )
+        self.assertTrue(result["ok"], result.get("error"))
+        self.assertEqual(result["attachments"], ["D:/path/to/backend.pdf"])
+        self.assertIn("配置用户", result["body"])
+        self.assertIn("https://github.com/configured", result["body"])
+
+    def test_preview_skips_non_pdf_resume(self):
+        """配置里只有 md 简历时不能当附件，回落到占位 PDF。"""
+        result = self._preview(ai_cfg={
+            "resumes": [{"label": "默认", "path": "D:/path/to/cv.md"}],
+            "default_resume": "默认",
+        })
+        self.assertEqual(result["attachments"], ["C:/path/to/resume.pdf"])
+
+
+class TestNoPersonalDataInSources(unittest.TestCase):
+    def test_no_local_user_paths(self):
+        """公开仓库的源码与页面里不能出现本机用户目录。"""
+        for path in (APP_PY, REVIEW_PAGE, COMPOSE_PY):
+            with open(path, "r", encoding="utf-8") as f:
+                text = f.read().replace("\\", "/")
+            for marker in ("C:/Users/", "/Users/", "/home/"):
+                self.assertNotIn(marker, text, path)
 
 
 class TestReviewPageEmailPreview(unittest.TestCase):
