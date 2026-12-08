@@ -15,6 +15,14 @@ function card(href, rect) {
   });
 }
 
+function scroller(rect, { clientHeight = 281, clientWidth = 824, scrollHeight = 2000 } = {}) {
+  const box = el('div', { className: 'feeds-page', rect });
+  box.clientHeight = clientHeight;
+  box.clientWidth = clientWidth;
+  box.scrollHeight = scrollHeight;
+  return box;
+}
+
 test('正常：按 note id 找到卡片，返回圆整后的中心坐标', () => {
   const first = card('/explore/abc123', { left: 100, top: 50, width: 200, height: 40 });
   const second = card('/explore/def456', { left: 10, top: 10, width: 100, height: 20 });
@@ -23,7 +31,6 @@ test('正常：按 note id 找到卡片，返回圆整后的中心坐标', () =>
   const result = runProbe(PROBE, { document, subs: subs('def456'), windowExtras: VIEWPORT });
 
   assert.deepEqual(result, { ok: true, index: 1, total: 2, x: 60, y: 20 });
-  // 卡片已经完整可见，不应该再滚动
   assert.equal(second.scrolledIntoView, 0);
   assert.equal(first.scrolledIntoView, 0);
 });
@@ -62,18 +69,49 @@ test('空列表：没有卡片时 total 为 0，不抛异常', () => {
   assert.deepEqual(result, { ok: false, index: -1, total: 0, reason: 'card_not_found' });
 });
 
-test('不在可视区：先滚动，滚动后重新取 rect 再选点', () => {
-  const target = card('/explore/abc123', { left: 100, top: 900, width: 200, height: 100 });
-  target.scrollIntoView = () => {
-    target.scrolledIntoView += 1;
-    target._rect = { left: 100, top: 300, width: 200, height: 100 };
-  };
-  const document = makeDocument([target]);
+test('卡片比容器高且容器已滚动：取卡片与容器可视区的交集中心', () => {
+  const box = scroller({ left: 0, top: 100, width: 824, height: 281 });
+  box.scrollTop = 300;
+  // 卡片在内容里的位置把它顶到了容器可视区的中段；卡片中心 513 已经在容器外。
+  const target = card('/explore/abc123', { left: 100, top: 300, width: 400, height: 427 });
+  box.append(target);
+  const document = makeDocument([box]);
 
   const result = runProbe(PROBE, { document, subs: subs('abc123'), windowExtras: VIEWPORT });
 
-  assert.equal(target.scrolledIntoView, 1);
-  assert.deepEqual(result, { ok: true, index: 0, total: 1, x: 200, y: 350 });
+  assert.equal(result.ok, true);
+  assert.equal(result.x, 300);
+  assert.equal(result.y, 341);
+  assert.ok(result.y >= 300 && result.y <= 381, `点击点不在容器交集内: ${result.y}`);
+  assert.ok(result.y < 513, '不能退回卡片几何中心');
+  assert.equal(document.elementFromPoint(result.x, result.y).closest('section.note-item'), target);
+  assert.equal(box.scrollTop, 300, '交集非空时不应该再滚动容器');
+});
+
+test('卡片完全在容器可视区外：调整容器 scrollTop 后重新取交集中心', () => {
+  const box = scroller({ left: 0, top: 100, width: 824, height: 281 });
+  const target = card('/explore/abc123', { left: 100, top: 600, width: 400, height: 427 });
+  box.append(target);
+  let scrollTop = 0;
+  Object.defineProperty(box, 'scrollTop', {
+    configurable: true,
+    get: () => scrollTop,
+    set: value => {
+      const delta = value - scrollTop;
+      scrollTop = value;
+      target._rect.top -= delta;
+    },
+  });
+  const document = makeDocument([box]);
+
+  const result = runProbe(PROBE, { document, subs: subs('abc123'), windowExtras: VIEWPORT });
+
+  assert.equal(result.ok, true);
+  assert.equal(box.scrollTop, 492, '卡片顶部应对齐到容器可视区顶部 + 8px');
+  assert.equal(result.x, 300);
+  assert.equal(result.y, 245);
+  assert.ok(result.y >= 108 && result.y <= 381, `点击点不在调整后的交集内: ${result.y}`);
+  assert.equal(document.elementFromPoint(result.x, result.y).closest('section.note-item'), target);
 });
 
 test('吸顶栏盖住卡片上半部分：选点必须落在卡片上而不是 header', () => {

@@ -4,10 +4,13 @@
    方式是原生鼠标事件点卡片，让 SPA 自己补 token。这里只负责定位，
    不做任何合成点击（合成 click 事件触发不了 SPA 的处理器）。
 
-   scrollIntoView 可能把卡片滚到吸顶搜索栏底下，所以坐标必须用
+   小红书的列表滚动发生在外层 div.feeds-page（overflow-y:scroll），
+   而且卡片可能比这个容器还高：卡片中心经常落在容器可视区之外，
+   直接取卡片中心会点到 header 或别的卡片。所以目标点是
+   「卡片 rect ∩ 滚动容器 client rect ∩ 视口」的交集中心；交集为空时
+   先调容器 scrollTop，把卡片顶部对齐到容器可视区顶部。最后仍用
    elementFromPoint 自检：命中的元素 closest('section.note-item')
-   必须就是目标卡片。被遮挡时在可见交集里换候选点，仍不行就返回
-   point_blocked，绝不盲点。 */
+   必须就是目标卡片，否则换候选点，全部失败返回 point_blocked。 */
 (() => {
   try {
     const id = __NOTE_ID__;
@@ -52,6 +55,35 @@
       return Math.max(0, Math.min(top, vh - 1));
     };
 
+    const intersect = (a, b) => {
+      const left = Math.max(a.left, b.left);
+      const top = Math.max(a.top, b.top);
+      const right = Math.min(a.right, b.right);
+      const bottom = Math.min(a.bottom, b.bottom);
+      return { left, top, right, bottom, width: right - left, height: bottom - top };
+    };
+
+    const findScroller = start => {
+      let node = start.parentElement;
+      while (node) {
+        const scrollHeight = node.scrollHeight || 0;
+        const clientHeight = node.clientHeight || 0;
+        // clientHeight 为 0 的节点（未布局 / shim 里的 body）不算滚动容器。
+        if (clientHeight > 0 && scrollHeight > clientHeight + 10) return node;
+        node = node.parentElement;
+      }
+      return null;
+    };
+
+    const clientRect = el => {
+      const r = el.getBoundingClientRect();
+      const left = r.left + (el.clientLeft || 0);
+      const top = r.top + (el.clientTop || 0);
+      const width = el.clientWidth || (r.right - r.left);
+      const height = el.clientHeight || (r.bottom - r.top);
+      return { left, top, right: left + width, bottom: top + height };
+    };
+
     const hitCard = (x, y) => {
       try {
         const el = document.elementFromPoint(x, y);
@@ -61,15 +93,12 @@
       }
     };
 
-    const candidates = (r, safeTop) => {
-      const left = Math.max(r.left, 0);
-      const right = Math.min(r.right, vw);
-      const top = Math.max(r.top, safeTop);
-      const bottom = Math.min(r.bottom, vh);
+    const candidates = area => {
+      const { left, right, top, bottom } = area;
       if (right - left < 4 || bottom - top < 4) return [];
       const cx = (left + right) / 2;
       const cy = (top + bottom) / 2;
-      // 先试中心，再试下半部，最后试上半部：顶部被吸顶栏挡住时少走两步。
+      // 先试交集中心，再试下半部，最后试上半部：顶部被吸顶栏挡住时少走两步。
       const points = [
         [cx, cy],
         [left + (right - left) * 0.25, top + (bottom - top) * 0.75],
@@ -87,17 +116,41 @@
         });
     };
 
-    let safeTop = stickyTop();
-    let rect = card.getBoundingClientRect();
-    const fullyVisible = rect.top >= safeTop && rect.bottom <= vh
-      && rect.left >= 0 && rect.right <= vw;
-    if (!fullyVisible && card.scrollIntoView) {
-      card.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
-      safeTop = stickyTop();
-      rect = card.getBoundingClientRect();
+    const safeTop = stickyTop();
+    const viewport = { left: 0, top: safeTop, right: vw, bottom: vh };
+    const scroller = findScroller(card);
+
+    const visibleArea = () => {
+      const rect = card.getBoundingClientRect();
+      const bounds = scroller ? clientRect(scroller) : viewport;
+      return intersect(intersect(rect, bounds), viewport);
+    };
+
+    let area = visibleArea();
+    if (area.width < 4 || area.height < 4) {
+      // 交集为空：卡片完全在容器可视区外（或容器本身不在视口内）。
+      if (!scroller) {
+        return JSON.stringify({
+          ok: false, index, total: cards.length, reason: 'point_blocked',
+        });
+      }
+      const bounds = clientRect(scroller);
+      const alignTop = Math.max(bounds.top, safeTop) + 8;
+      const scrollTop = scroller.scrollTop || 0;
+      const maxScroll = Math.max(0, (scroller.scrollHeight || 0) - (scroller.clientHeight || 0));
+      const target = Math.min(
+        Math.max(0, scrollTop + (card.getBoundingClientRect().top - alignTop)),
+        maxScroll,
+      );
+      if (typeof scroller.scrollTo === 'function') {
+        scroller.scrollTo({ top: target, behavior: 'instant' });
+      } else {
+        scroller.scrollTop = target;
+      }
+      area = visibleArea();
     }
 
-    for (const [x, y] of candidates(rect, safeTop)) {
+    for (const [x, y] of candidates(area)) {
       if (hitCard(x, y)) {
         return JSON.stringify({ ok: true, index, total: cards.length, x, y });
       }
