@@ -239,7 +239,7 @@ class TestGreetingPrompt(unittest.TestCase):
             "jd": "负责 Agent 与 RAG 应用开发，要求熟悉 Python、FastAPI，有检索增强经验。",
         }
         resume = (
-            "张三\n手机 13800138000\n邮箱 wuyj@example.com\n微信号 wjy_agent\n"
+            "示例用户\n手机 13800138000\n邮箱 wuyj@example.com\n微信号 wjy_agent\n"
             "四年 Python 后端，做过 RAG 检索链路与 Agent 编排。"
         )
         return client, analyze_job(client, job, resume)

@@ -75,3 +75,11 @@ ai:
       path: "D:/path/to/resume-frontend.md"
       keywords: ["前端", "vue", "react", "typescript", "h5", "小程序"]
   default_resume: "Agent/AI应用"   # 平局或零命中时用这份
+
+# ===== 邮件通道（小红书等无聊天框的平台，ADR-0009） =====
+# P3 只生成草稿和预览，还没有 SMTP 发送；这里只放展示用的公开字段。
+# 示例预览会优先用 ai.resumes 里第一个 .pdf（没有就回落 resume_path），
+# 署名与 GitHub 从这里取；都没配时用占位符「示例用户」。
+email:
+  sender_name: ""              # 例: 张三；会出现在邮件主题和落款
+  github: ""                   # 例: https://github.com/your-name

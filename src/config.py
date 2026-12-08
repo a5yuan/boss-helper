@@ -570,3 +570,18 @@ def load_ai_config() -> dict:
         "fill_settle": float(raw.get("fill_settle", 2.5)),
         "auto_after_collect": str(raw.get("auto_after_collect", "off")).lower(),
     }
+
+
+def load_email_config() -> dict:
+    """邮件通道的展示配置（ADR-0009）。
+
+    只有署名与 GitHub 链接这类可以公开的字段；SMTP 授权码等发送凭据在 P4
+    接入时再走凭据层，这里不读取、不返回任何密码。
+    """
+    raw = _read_yaml().get("email") or {}
+    if not isinstance(raw, dict):
+        raw = {}
+    return {
+        "sender_name": str(raw.get("sender_name") or "").strip(),
+        "github": str(raw.get("github") or "").strip(),
+    }

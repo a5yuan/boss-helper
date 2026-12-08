@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- 邮件草稿生成与复核页预览（P3，ADR-0009）：新增 `src/email/compose.py`，按笔记标题、关键词命中与简历文件名拼中文正文，附件只保留 1 个简历 PDF、视频一律走链接；模板默认值留在代码里（ADR-0007），`GET /api/email/preview` 返回示例草稿，复核页新增「邮件预览」弹窗。只生成不发送，SMTP 留到 P4
 - 简历库与提示词可配置（ADR-0007）：新增 `src/ai/prompts.py`，默认提示词留在代码里、`prompts/*.md` 只做覆盖，保存时用 `string.Formatter().parse()` 校验占位符（缺 `{resume}` 或出现未知字段直接拒），`POST reset` 删文件回默认；计划缓存键从「采集文件+简历」扩成「采集文件+简历+提示词指纹+模型」，改一个字就重建
 - 设置弹窗新增「简历」与「提示词」两组：简历列表可增删、改方向关键词、选默认，路径由系统文件对话框选取（PowerShell 子进程，避开 tkinter 跨线程崩溃与 GBK 输出乱码两处坑），失效路径标红但不阻止保存；提示词两段可编辑、改动半段才落盘、恢复默认要二次确认，校验失败按条列出
 - 未配置 AI 时的顶部提示条（S5）：`GET /api/ai/config` 的 `source === "none"` 时，主界面顶栏下方挂一条「未配置 AI 模型，本次只采集不筛选　去配置」。点「去配置」直接开设置弹窗（复用同一个 `showSettings`），弹窗保存成功后重拉一次来源，提示条自动消失；可手动关闭且**不持久化**（下次启动仍提醒），采集运行中也照常显示。视觉复用公告条的条形样式——把色条 / 底色 / 图标 / 关闭按钮抽成共用外壳 `NoticeBar.vue`，`AnnouncementBar.vue` 一并改用，避免两处各写一份颜色
