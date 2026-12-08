@@ -17,6 +17,17 @@ export function loadProbe(name, subs = {}) {
   return code;
 }
 
+class MouseEvent {
+  constructor(type, opts = {}) {
+    this.type = type;
+    this.bubbles = !!opts.bubbles;
+    this.cancelable = !!opts.cancelable;
+    this.clientX = opts.clientX ?? 0;
+    this.clientY = opts.clientY ?? 0;
+    this.button = opts.button ?? 0;
+  }
+}
+
 export function runProbe(name, {
   state = {},
   document,
@@ -28,7 +39,7 @@ export function runProbe(name, {
   const code = loadProbe(name, subs);
   const window = { __INITIAL_STATE__: state, ...windowExtras };
   const location = { href };
-  const sandbox = { window, document, location };
+  const sandbox = { window, document, location, MouseEvent };
   const raw = vm.runInNewContext(code, sandbox, { filename: name });
   if (typeof raw !== 'string') {
     throw new Error(`${name} 返回的不是 JSON 字符串，而是 ${typeof raw}`);

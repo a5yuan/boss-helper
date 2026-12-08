@@ -97,6 +97,7 @@ export class El {
     this.scrollTop = opts.scrollTop || 0;
     this.scrollHeight = opts.scrollHeight ?? 1000;
     this.scrolledIntoView = 0;
+    this.dispatched = [];
     this._text = opts.text || '';
     this._rect = {
       left: opts.rect?.left ?? 0,
@@ -160,6 +161,11 @@ export class El {
   scrollIntoView(options) {
     this.scrolledIntoView += 1;
     this.lastScrollOptions = options;
+  }
+
+  dispatchEvent(event) {
+    this.dispatched.push(event);
+    return true;
   }
 
   querySelectorAll(selector) {

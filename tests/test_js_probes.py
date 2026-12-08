@@ -55,6 +55,17 @@ class TestJsProbes(unittest.TestCase):
                    if not os.path.exists(os.path.join(JS_TEST_DIR, p[:-3] + ".test.mjs"))]
         self.assertEqual(missing, [], f"这些探针没有 JS 测试: {missing}")
 
+    def test_every_xhs_probe_has_a_test_file(self):
+        """新增小红书探针必须同时加测试，锁住页面结构假设。"""
+        probes = sorted(
+            os.path.basename(p)
+            for p in glob.glob(os.path.join(PROBE_DIR, "xhs_*.js"))
+        )
+        self.assertTrue(probes, "src/js 下没有小红书探针")
+        missing = [p for p in probes
+                   if not os.path.exists(os.path.join(JS_TEST_DIR, p[:-3] + ".test.mjs"))]
+        self.assertEqual(missing, [], f"这些探针没有 JS 测试: {missing}")
+
 
 if __name__ == "__main__":
     unittest.main()
