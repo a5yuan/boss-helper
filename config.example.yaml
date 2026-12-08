@@ -76,8 +76,7 @@ ai:
       keywords: ["前端", "vue", "react", "typescript", "h5", "小程序"]
   default_resume: "Agent/AI应用"   # 平局或零命中时用这份
 
-# ===== 邮件通道（小红书等无聊天框的平台，ADR-0009） =====
-# ===== 邮件通道（小红书投递，ADR-0009）=====
+# ===== 邮件通道（小红书投递，ADR-0009） =====
 # 发送前必须在复核页人工确认；失败不自动重试。
 #
 # SMTP 凭据（host / port / user / password / use_tls）三层优先级，整层取一，不跨层拼：

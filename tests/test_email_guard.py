@@ -138,6 +138,15 @@ class TestBadInputDoesNotCrash(unittest.TestCase):
         result = check_send(_draft(to="hr@fresh.example"), history, CFG, NOW)
         self.assertIn(result["reason"], ("ok", "too_soon", "duplicate_domain_today"))
 
+    def test_timezone_aware_now_does_not_raise(self):
+        """调用方传带时区的 now 时不能因为 naive/aware 混比而崩。"""
+        from datetime import timezone
+        history = [{"to": "x@y.example",
+                    "at": "2026-12-08T10:00:00+00:00", "ok": True}]
+        result = check_send(_draft(to="hr@fresh.example"), history, CFG,
+                            NOW.replace(tzinfo=timezone.utc))
+        self.assertIn(result["reason"], ("ok", "too_soon", "duplicate_domain_today"))
+
     def test_non_dict_history(self):
         self.assertEqual(check_send(_draft(), None, CFG, NOW)["reason"], "ok")
 

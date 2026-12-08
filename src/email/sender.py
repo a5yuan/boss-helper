@@ -21,9 +21,9 @@ from email.message import EmailMessage
 from email.utils import make_msgid
 
 from src.config import output_base_dir
+from src.email.compose import VIDEO_EXTS
 
-# 视频扩展名与 compose.py 的约定一致：视频附件拉高垃圾邮件评分（ADR-0009）
-_VIDEO_EXTS = (".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v")
+# 视频扩展名的唯一来源是 compose.VIDEO_EXTS：视频附件拉高垃圾邮件评分（ADR-0009）
 
 SENT_LOG_NAME = "email_sent.jsonl"
 
@@ -81,7 +81,7 @@ def _check_draft(draft: dict, cfg: dict) -> dict | None:
     pdfs: list[str] = []
     for path in _attachment_paths(draft):
         ext = os.path.splitext(path)[1].lower()
-        if ext in _VIDEO_EXTS:
+        if ext in VIDEO_EXTS:
             return _fail(
                 "video_attachment", "draft",
                 "附件是视频，拒绝发送：视频附件会拉高垃圾邮件评分，"

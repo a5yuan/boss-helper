@@ -81,6 +81,9 @@ def check_send(draft: dict, history: list[dict], cfg: dict, now: datetime) -> di
     """
     draft = draft if isinstance(draft, dict) else {}
     cfg = cfg if isinstance(cfg, dict) else {}
+    if getattr(now, "tzinfo", None) is not None:
+        # 和 _parse_at 一样统一成本地墙钟，避免调用方传 aware now 时比较抛 TypeError
+        now = now.astimezone().replace(tzinfo=None)
 
     to = _normalize_address(draft.get("to"))
     if not to or "@" not in to:
