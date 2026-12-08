@@ -1345,7 +1345,9 @@ def api_email_preview(file: str = "", job_id: str = "", platform: str = ""):
             job = _find_email_job(jobs, job_id.strip())
             if job is None:
                 return {"ok": False, "error": "采集文件里没有这条岗位", "sample": False}
-            draft = draft_for_job(job, load_ai_config(), load_email_config())
+            openings = _email_openings(file, platform)
+            draft = draft_for_job(job, load_ai_config(), load_email_config(),
+                                  opening=openings.get(job_id.strip(), ""))
         except ValueError as exc:
             return {"ok": False, "error": str(exc), "sample": False}
         return {
@@ -1409,6 +1411,42 @@ def _email_jobs_path(file_name: str, platform: str) -> str:
     return path
 
 
+def _email_openings(file_name: str, platform: str) -> dict[str, str]:
+    """从同批 AI 计划里取「AI 写的开场段」，按岗位 id 建索引。
+
+    评分阶段模型已经为每条岗位写了开场段（邮件通道下是正文第一段）。
+    不走这里的话，正文只能退回关键词摘要，读起来像群发模板。
+    计划文件缺失或损坏时返回空字典，不阻断发送。
+    """
+    out = _email_output_dir(platform)
+    name = os.path.basename(str(file_name or "").strip())
+    if name.startswith("jobs_"):
+        name = "ai_plan_" + name[len("jobs_"):]
+    if not name:
+        return {}
+    path = os.path.join(out, name)
+    if not os.path.exists(path):
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        tracer.entry("app.py:_email_openings", "计划文件读取失败", {"file": name}, scope="error")
+        return {}
+    items = data.get("jobs") if isinstance(data, dict) else data
+    if not isinstance(items, list):
+        return {}
+    openings: dict[str, str] = {}
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        jid = str(item.get("encrypt_job_id") or item.get("security_id") or item.get("job_id") or "")
+        greeting = str(item.get("greeting") or "").strip()
+        if jid and greeting:
+            openings[jid] = greeting
+    return openings
+
+
 def _load_email_jobs(file_name: str, platform: str) -> list[dict]:
     path = _email_jobs_path(file_name, platform)
     with open(path, "r", encoding="utf-8") as f:
@@ -1448,6 +1486,8 @@ def _run_email_batch(state: dict, items: list, ai_cfg: dict, email_cfg: dict) ->
         gap = 0
     gap = max(gap, 0)
 
+    # 整批读一次开场段，别每封都读文件
+    openings = _email_openings(state.get("file") or "", state.get("platform") or "")
     sent_attempts = 0
     # 同批内必须互相看得见：load_history() 只反映批次开始前的磁盘状态，
     # dry_run 根本不落盘，真实发送也受文件写入时序影响 —— 只靠它会让同一批里
@@ -1459,7 +1499,8 @@ def _run_email_batch(state: dict, items: list, ai_cfg: dict, email_cfg: dict) ->
     try:
         for idx, (jid, job) in enumerate(items, 1):
             try:
-                draft = draft_for_job(job, ai_cfg, email_cfg)
+                draft = draft_for_job(job, ai_cfg, email_cfg,
+                                      opening=openings.get(jid, ""))
                 if not draft.get("ok"):
                     result = {"job_id": jid, "ok": False, "reason": "draft_invalid"}
                 else:
@@ -1554,6 +1595,9 @@ def api_email_send(body: EmailSendBody):
         "task_id": task_id,
         "running": True,
         "dry_run": body.dry_run,
+        # 批量里要用它们去同批 AI 计划里取开场段
+        "file": body.file,
+        "platform": platform,
         "total": len(queued),
         "done": 0,
         "sent": 0,

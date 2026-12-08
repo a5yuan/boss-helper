@@ -18,12 +18,10 @@ DEFAULT_BODY_TEMPLATE = """您好：
 
 在小红书上看到您发布的「{title}」相关招聘信息，很感兴趣。
 
-{highlights}
+{opening}
 
 随信附上我的简历（{resume_name}），方便您快速了解我的背景。
-
 {links}
-
 期待有机会进一步沟通，谢谢！
 
 {sender}"""
@@ -114,6 +112,29 @@ def _links_block(github: str, video: str) -> str:
     return "\n".join(lines)
 
 
+# 笔记标题常带 emoji 和感叹号，直接塞进邮件主题很不专业
+_TITLE_NOISE_RE = re.compile(r"[🌀-🫿☀-➿️]+")
+_TITLE_TAIL_RE = re.compile(r"[!！~～\s]+$")
+
+
+def _clean_title(text: str, limit: int = 40) -> str:
+    """笔记标题 → 能当邮件主题用的岗位名。
+
+    去掉 emoji、折叠空白、切掉结尾感叹号，超长截断。
+    """
+    clean = _TITLE_NOISE_RE.sub("", text or "")
+    # 感叹号在邮件主题里显得像广告，一律去掉（不只结尾）
+    clean = re.sub(r"[!！]+", "", clean)
+    clean = re.sub(r"\s+", " ", clean).strip()
+    clean = _TITLE_TAIL_RE.sub("", clean)
+    return clean[:limit].strip()
+
+
+def _collapse_blank(text: str) -> str:
+    """连续 3 个以上换行压成 2 个 —— 可选段落为空时不留空洞。"""
+    return re.sub(r"\n{3,}", "\n\n", text)
+
+
 def _normalize_subject(text: str) -> str:
     """折叠空白并清掉结尾的悬空分隔符（sender 为空时的遗留）。"""
     collapsed = re.sub(r"\s+", " ", text or "").strip()
@@ -198,13 +219,17 @@ def build_draft(note: dict, resume_path: str, cfg: dict) -> dict:
     subject_template = str(cfg.get("subject_template") or DEFAULT_SUBJECT_TEMPLATE)
     body_template = str(cfg.get("body_template") or DEFAULT_BODY_TEMPLATE)
 
+    # AI 写的开场段（来自评分阶段）优先；没有才退回关键词摘要那条笨扫描
+    opening = _first_text(note, ("opening", "greeting")) or _highlight_block(text)
+
     mapping = {
-        "title": title,
+        "title": _clean_title(title),
         "company": company,
         "sender": sender,
         "to": to,
         "note_id": note_id,
         "resume_name": _basename(attachments[0]),
+        "opening": opening,
         "highlights": _highlight_block(text),
         "links": _links_block(github, video),
     }
@@ -226,6 +251,7 @@ def build_draft(note: dict, resume_path: str, cfg: dict) -> dict:
         body = str(body)
     if not body.strip():
         return {"ok": False, "error": "邮件正文为空，请检查 personalize 钩子"}
+    body = _collapse_blank(body)
 
     meta_in = note.get("meta")
     meta = dict(meta_in) if isinstance(meta_in, dict) else {}

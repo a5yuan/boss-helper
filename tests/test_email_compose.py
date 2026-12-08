@@ -43,6 +43,36 @@ class TestBuildDraft(unittest.TestCase):
         self.assertEqual(draft["attachments"], [RESUME])
         self.assertEqual(draft["to"], "hr@example.com")
 
+    def test_ai_opening_replaces_keyword_dump(self):
+        """AI 写的开场段要进正文；没有它才退回关键词摘要。"""
+        opening = "做 Agent 与 RAG 工程，主力栈 NestJS + LangChain，钢业知识库项目落地过 Tool Calling。"
+        draft = build_draft(_note(opening=opening), RESUME, {"sender_name": "张三"})
+        self.assertTrue(draft["ok"], draft.get("error"))
+        self.assertIn(opening, draft["body"])
+        # 模板里那句关键词堆砌不该同时出现
+        self.assertNotIn("这些方向我有对应经验", draft["body"])
+
+    def test_signature_is_sender_name_not_placeholder(self):
+        """落款用配置的姓名；没配置就留空，不写「求职者」这种占位。"""
+        with_name = build_draft(_note(), RESUME, {"sender_name": "张三"})
+        self.assertTrue(with_name["body"].rstrip().endswith("张三"))
+        without = build_draft(_note(), RESUME, {})
+        self.assertNotIn("求职者", without["body"])
+
+    def test_subject_strips_emoji_and_exclamation(self):
+        """笔记标题里的 emoji 和感叹号不能进邮件主题。"""
+        draft = build_draft(_note(title="🚀Join us! PYRA正在招人！"), RESUME,
+                            {"sender_name": "张三"})
+        self.assertNotIn("🚀", draft["subject"])
+        self.assertNotIn("!", draft["subject"])
+        self.assertIn("PYRA", draft["subject"])
+
+    def test_no_triple_blank_line_without_links(self):
+        """GitHub/视频都为空时，正文不能留下连续空行。"""
+        draft = build_draft(_note(links={}), RESUME, {"sender_name": "张三"})
+        self.assertTrue(draft["ok"], draft.get("error"))
+        self.assertNotIn("\n\n\n", draft["body"])
+
     def test_recipient_missing_or_invalid(self):
         """b. 收件人为空或格式不对：ok=False，错误里要有「收件邮箱」。"""
         for bad in ("", "   ", "not-an-email", "a@b", "a b@example.com"):

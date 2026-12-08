@@ -117,18 +117,24 @@ def _resolve_pdf(entry: dict | None, entries: list, ai_cfg: dict) -> str:
     return _pdf_from_resume_path(ai_cfg.get("resume_path"))
 
 
-def draft_for_job(job: dict, ai_cfg: dict, email_cfg: dict) -> dict:
+def draft_for_job(job: dict, ai_cfg: dict, email_cfg: dict,
+                  opening: str = "") -> dict:
     """为一条岗位生成邮件草稿；任何输入都不抛异常。
 
     返回的 dict 一定带 ``ok``、``warnings``（list）、``attachments``（list）、
     ``resume_label``（选中简历标签或空串）、``pdf``（实际附件路径或空串）。
     没有 PDF 时强制 ``ok`` 为假并清空附件，不伪造路径。
+
+    ``opening`` 是评分阶段由 AI 写的开场段，传了就用作正文第一段；
+    不传则退回关键词摘要（模板味重，只适合兜底）。
     """
     job = job if isinstance(job, dict) else {}
     ai_cfg = ai_cfg if isinstance(ai_cfg, dict) else {}
     email_cfg = email_cfg if isinstance(email_cfg, dict) else {}
 
     note = note_from_job(job)
+    if opening:
+        note["opening"] = opening
     entries = _resume_entries(ai_cfg)
     entry = _pick_entry(job, entries, ai_cfg.get("default_resume"))
     pdf = _resolve_pdf(entry, entries, ai_cfg)
