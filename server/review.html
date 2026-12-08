@@ -533,7 +533,8 @@ function emailOf(job) {
   return (c.emails || [])[0] || '';
 }
 
-const MAILBOX_URL = 'https://mail.qq.com/';
+// 邮箱网页地址由后端按配置的邮箱域名给出；取不到才退回 qq
+let MAILBOX_URL = 'https://mail.qq.com/';
 
 /** 发送按钮的三态：无邮箱禁用、发送中禁用、其余可点。 */
 function setSendState() {
@@ -602,6 +603,8 @@ async function loadEmailPreview() {
     const r = await api('/api/email/preview?' + params.toString());
     // 接口同时兼容 {draft:{...}} 与平铺的旧形状
     const d = r.draft || r;
+    // 邮箱网页地址以后端为准（按配置的邮箱域名推），取不到才用默认的 qq
+    if (r.mailbox_url) MAILBOX_URL = r.mailbox_url;
     email.draft = d;
     $('#email-sample').hidden = !r.sample;
     if (d.ok === false) {

@@ -1353,6 +1353,8 @@ def api_email_preview(file: str = "", job_id: str = "", platform: str = ""):
             "draft": draft,
             "warnings": draft.get("warnings") or [],
             "sample": False,
+            # 前端发完要跳邮箱页；哪个邮箱由配置的 user 域名决定，不能让前端写死。
+            "mailbox_url": load_email_config().get("mailbox_url") or "",
         }
 
     resume, cfg = _preview_email_inputs()
@@ -1360,6 +1362,7 @@ def api_email_preview(file: str = "", job_id: str = "", platform: str = ""):
     result = dict(draft)
     result["sample"] = True
     result["send_available"] = False
+    result["mailbox_url"] = (cfg or {}).get("mailbox_url") or ""
     return result
 
 
