@@ -77,6 +77,18 @@
   .ai-gaps{color:#ffb4ae}
   .ai-greet{width:100%;box-sizing:border-box;margin-top:6px;background:#12151b;color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:8px;font-size:13px;line-height:1.6;resize:vertical;font-family:inherit}
   .ai-mini{font-size:11px;color:var(--dim);margin-left:6px}
+  /* 邮件预览：只读弹窗，沿用深色变量 */
+  .email-overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:20px;z-index:50}
+  .email-overlay[hidden]{display:none}
+  .email-modal{background:var(--panel);border:1px solid var(--line);border-radius:10px;width:min(760px,100%);max-height:88vh;display:flex;flex-direction:column;box-shadow:0 12px 40px rgba(0,0,0,.5)}
+  .email-modal-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line)}
+  .email-modal-head h3{margin:0;font-size:15px}
+  .email-badge{font-size:11px;color:var(--warn);border:1px solid var(--warn);border-radius:4px;padding:1px 6px;margin-left:8px}
+  .email-modal-body{padding:14px 16px;overflow-y:auto}
+  .email-row{margin-bottom:12px}
+  .email-row .k{font-size:12px;color:var(--dim);letter-spacing:.5px;margin-bottom:4px}
+  .email-row .v{white-space:pre-wrap;word-break:break-word}
+  .email-modal-foot{display:flex;align-items:center;gap:12px;padding:12px 16px;border-top:1px solid var(--line)}
 </style>
 </head>
 <body>
@@ -100,6 +112,7 @@
     </div>
     <button class="ai-btn" id="btn-ai-screen" title="按简历给这批岗位打分并生成招呼语">AI 筛选</button>
     <button class="ai-btn" id="btn-ai-fill" title="逐条点沟通并把招呼语填进输入框（不发送）">AI 批量填</button>
+    <button class="ai-btn" id="btn-email-preview" title="预览邮件草稿（只读示例，P4 才实现 SMTP 发送）">邮件预览</button>
   </div>
 </header>
 <main>
@@ -107,6 +120,20 @@
   <div id="detail"><div class="empty">选择左侧岗位开始复核</div></div>
 </main>
 <div class="toast" id="toast"></div>
+
+<div class="email-overlay" id="email-overlay" hidden>
+  <div class="email-modal" role="dialog" aria-modal="true" aria-labelledby="email-modal-title">
+    <div class="email-modal-head">
+      <h3 id="email-modal-title">邮件草稿预览 <span class="email-badge">示例数据</span></h3>
+      <button class="ai-btn" id="email-close" title="关闭预览">关闭</button>
+    </div>
+    <div class="email-modal-body" id="email-body"><div class="empty">加载中…</div></div>
+    <div class="email-modal-foot">
+      <button class="ai-btn" id="email-send" disabled title="P4 才实现 SMTP 发送">发送（P4 才实现 SMTP 发送）</button>
+      <span class="hint">尚未实现发送：P3 只生成草稿并预览。</span>
+    </div>
+  </div>
+</div>
 
 <script>
 const $ = s => document.querySelector(s);
@@ -306,6 +333,9 @@ $('#file').onchange = e => loadFile(e.target.value);
 $('#platform').onchange = e => onPlatformChange(e.target.value);
 $('#btn-ai-screen').onclick = () => aiScreen();
 $('#btn-ai-fill').onclick = () => aiFill();
+$('#btn-email-preview').onclick = openEmailPreview;
+$('#email-close').onclick = closeEmailPreview;
+$('#email-overlay').onclick = e => { if (e.target === $('#email-overlay')) closeEmailPreview(); };
 $('#q').oninput = e => { state.q = e.target.value; state.idx = 0; render(); };
 $('#smin').oninput = e => { state.smin = e.target.value ? parseFloat(e.target.value) : null; state.idx = 0; render(); };
 $('#excl').oninput = e => { state.excl = e.target.value; state.idx = 0; render(); };
@@ -466,6 +496,40 @@ function pollFill() {
       }
     } catch (e) { /* 忽略单次失败 */ }
   }, 1500);
+}
+
+/** 邮件预览：只读示例草稿。发送在 P4，这里没有任何发送代码。 */
+function openEmailPreview() {
+  $('#email-overlay').hidden = false;
+  $('#email-body').innerHTML = '<div class="empty">加载中…</div>';
+  loadEmailPreview();
+}
+
+function closeEmailPreview() {
+  $('#email-overlay').hidden = true;
+}
+
+async function loadEmailPreview() {
+  try {
+    const r = await api('/api/email/preview');
+    if (!r.ok) throw new Error(r.error || '生成草稿失败');
+    const links = r.links || {};
+    const attachments = (r.attachments || []).map(a => a.split(/[\\/]/).pop()).join('、') || '无';
+    const warnings = (r.warnings || []).length
+      ? `<div class="email-row"><div class="k">提示</div><div class="v">${r.warnings.map(w => '· ' + esc(w)).join('<br>')}</div></div>`
+      : '';
+    $('#email-body').innerHTML = `
+      <div class="hint" style="margin-bottom:12px">示例数据 · 尚未实现发送（P4 才实现 SMTP 发送）</div>
+      <div class="email-row"><div class="k">收件人</div><div class="v">${esc(r.to || '无')}</div></div>
+      <div class="email-row"><div class="k">主题</div><div class="v">${esc(r.subject || '')}</div></div>
+      <div class="email-row"><div class="k">正文</div><div class="v">${esc(r.body || '')}</div></div>
+      <div class="email-row"><div class="k">附件</div><div class="v">${esc(attachments)}</div></div>
+      <div class="email-row"><div class="k">链接</div><div class="v">GitHub：${esc(links.github || '无')}<br>作品演示：${esc(links.video || '无')}</div></div>
+      ${warnings}
+    `;
+  } catch (e) {
+    $('#email-body').innerHTML = '<div class="email-row"><div class="k">错误</div><div class="v" style="color:var(--bad)">' + esc(e.message) + '</div></div>';
+  }
 }
 
 async function boot() {

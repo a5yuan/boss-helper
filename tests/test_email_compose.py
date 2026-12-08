@@ -3,10 +3,13 @@
 覆盖验收用例 a-i：正常草稿、收件人校验、视频空/非空成对、附件筛选、
 模板覆盖、个性化钩子、只读预览接口，以及复核页「只预览不发送」的源码约束。
 """
+import os
 import unittest
 
 from src.email.compose import build_draft
 
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REVIEW_PAGE = os.path.join(ROOT, "server", "review.html")
 RESUME = "C:/docs/张三_简历.pdf"
 GITHUB = "https://github.com/a5yuan"
 
@@ -120,6 +123,36 @@ class TestEmailPreviewEndpoint(unittest.TestCase):
         self.assertIs(result["send_available"], False)
         self.assertTrue(result["subject"].strip())
         self.assertTrue(result["body"].strip())
+
+
+class TestReviewPageEmailPreview(unittest.TestCase):
+    def setUp(self):
+        with open(REVIEW_PAGE, "r", encoding="utf-8") as f:
+            self.src = f.read()
+
+    def test_has_preview_button_and_notice(self):
+        """i. 复核页有「邮件预览」入口，并写明尚未实现发送。"""
+        self.assertIn("邮件预览", self.src)
+        self.assertIn("未实现", self.src)
+        self.assertIn("示例数据", self.src)
+
+    def test_send_button_disabled_and_p4_only(self):
+        """发送按钮存在但被禁用，标题写明 P4 才实现 SMTP。"""
+        self.assertRegex(self.src, r'id="email-send"[^>]*\bdisabled\b')
+        self.assertRegex(self.src, r'id="email-send"[^>]*title="[^"]*P4[^"]*SMTP')
+
+    def test_no_smtplib_anywhere(self):
+        """P3 不引入发送实现：server/ 与 src/email/ 都搜不到 smtplib。"""
+        targets = []
+        for folder in (os.path.join(ROOT, "server"), os.path.join(ROOT, "src", "email")):
+            for dirpath, _dirnames, filenames in os.walk(folder):
+                for name in filenames:
+                    if name.endswith((".py", ".html")):
+                        targets.append(os.path.join(dirpath, name))
+        self.assertTrue(targets)
+        for path in targets:
+            with open(path, "r", encoding="utf-8") as f:
+                self.assertNotIn("smtplib", f.read(), path)
 
 
 if __name__ == "__main__":
