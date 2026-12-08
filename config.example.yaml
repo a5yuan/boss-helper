@@ -77,9 +77,25 @@ ai:
   default_resume: "Agent/AI应用"   # 平局或零命中时用这份
 
 # ===== 邮件通道（小红书等无聊天框的平台，ADR-0009） =====
-# P3 只生成草稿和预览，还没有 SMTP 发送；这里只放展示用的公开字段。
-# 示例预览会优先用 ai.resumes 里第一个 .pdf（没有就回落 resume_path），
-# 署名与 GitHub 从这里取；都没配时用占位符「示例用户」。
+# ===== 邮件通道（小红书投递，ADR-0009）=====
+# 发送前必须在复核页人工确认；失败不自动重试。
+#
+# SMTP 凭据（host / port / user / password / use_tls）三层优先级，整层取一，不跨层拼：
+#   1. 环境变量 BOSS_SMTP_HOST / BOSS_SMTP_PORT / BOSS_SMTP_USER /
+#      BOSS_SMTP_PASSWORD / BOSS_SMTP_USE_TLS / BOSS_SMTP_SENDER_NAME（最高）
+#   2. python -m src.email config set 写入的 secrets.dat（DPAPI 加密，推荐）
+#   3. 本文件的 email 段（最低，明文；密码写这里等于写进配置，别提交）
+# host / user / password 三项全空 = 这一层不存在。默认 port=465、use_tls=true。
+#
+# 硬约束：每天最多 10 封（daily_limit），同一收件邮箱只发一次，同一公司域每天 1 封，
+# 两封之间至少 60 秒（min_interval）。daily_limit / min_interval 设成 0 表示不限。
 email:
-  sender_name: ""              # 例: 张三；会出现在邮件主题和落款
-  github: ""                   # 例: https://github.com/your-name
+  sender_name: ""              # 例: 张三；会出现在邮件主题和落款。留空回落本项，不参与三层判定
+  github: ""                   # 例: https://github.com/your-name；只从本段读
+  host: ""                     # 例: smtp.qq.com；建议走 config set 或环境变量，别写这里
+  port: 465                    # 465 走 SMTP_SSL；587 走 STARTTLS
+  user: ""                     # 发件邮箱地址
+  password: ""                 # 授权码。建议 DPAPI（config set）或 BOSS_SMTP_PASSWORD，别提交明文
+  use_tls: true
+  daily_limit: 10              # 每天硬上限，0 = 不限
+  min_interval: 60             # 两封之间的最小秒数，0 = 不限

@@ -21,6 +21,7 @@
 | 改薪资解析 / 查重 / 投递状态等纯逻辑 | `docs/code-standards.md` + `tests/` | 先跑通现有测试，再补一条能覆盖改动的测试 |
 | 审查代码或 PR | `docs/code-standards.md` + `docs/review-checklist.md` | 能逐条对照，而不是凭感觉 |
 | 审查外部贡献者提交的 PR | `CODE_OF_CONDUCT.md`、`LICENSE`（额外规则**尚未编写**，首次收到外部 PR 时补 `docs/contributors.md`） | 知道 CLA / 测试 / 变更说明的要求 |
+| 改邮件发送 / SMTP 凭据 / 发送闸门 | `docs/subsystems/email-send.md` | 知道三层凭据整层取一、闸门五条规则、失败不重试 |
 | 改异常处理 / 吞不吞异常 | `docs/adr/0008-swallowed-exceptions-must-leave-a-trace.md` + `docs/code-standards.md`（错误处理） | 知道三类分法：不可见可吞、流程内可吞但收窄类型、会改变结论必须留痕 |
 | 加平台 / 改投递通道（小红书·邮件） | `docs/adr/0009-xiaohongshu-email-channel.md` + `docs/research/xhs-recon-2026-12-08.md` | 知道采集走适配器、投递独立、发送前必须人工确认、邮箱命中率约 21% |
 | 修 bug / 复现问题 | `docs/debugging.md` + 对应 `docs/subsystems/` | 能按文档给出本地复现步骤 |
@@ -65,6 +66,7 @@ docs/
     server-api.md                ← FastAPI / Session / GUI 启动器 / 前端
     review-queue.md              ← 复核队列与投递跟踪
     ai-pipeline.md               ← AI 筛选与招呼语
+    email-send.md                ← 邮件发送（SMTP 凭据 / 闸门 / 发送记录）
 prompts/
   nightly-review.md              ← 夜间复盘提示词
 tests/

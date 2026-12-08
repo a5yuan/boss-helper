@@ -1,8 +1,12 @@
-"""AI 凭据的加密落盘（Windows DPAPI）。
+"""AI 与 SMTP 凭据的加密落盘（Windows DPAPI）。
 
 密钥不落项目目录、不进仓库：加密后写到 ``%APPDATA%\\boss-helper\\secrets.dat``
 （``APPDATA`` 取不到时回退 ``~/.config/boss-helper/``）。加密走 DPAPI 的
 ``CryptProtectData``，密文绑当前机器 + 当前账户，拷到别的机器必然解不开。
+
+文件里有两段：AI 凭据（``provider`` / ``base_url`` / ``api_key`` / ``model`` /
+``ack_privacy``）和 SMTP 凭据（``smtp`` 子对象，见 :data:`SMTP_FIELDS`）。
+没有 SMTP 段时 ``load_secrets()`` 的返回值里不含 ``smtp`` 键。
 
 **解不开 / 文件坏了 / JSON 坏了都等于「没配」**：``load_secrets()`` 一律返回
 ``{}``，不把 DPAPI 的错误码抛给调用方（ADR-0005、docs/subsystems/ai-credentials.md）。
@@ -24,6 +28,9 @@ _MAGIC = b"BHSEC1\n"
 
 # 只认这几个字段，避免调用方的临时字段被写进磁盘
 SECRET_FIELDS = ("provider", "base_url", "api_key", "model", "ack_privacy")
+
+# SMTP 段的已知字段。port / use_tls 保留原类型（int / bool），不做字符串强转。
+SMTP_FIELDS = ("host", "port", "user", "password", "use_tls", "sender_name")
 
 # 最近一次读取失败的原因。load_secrets 不抛异常，调用方（load_ai_config）
 # 需要线索排查「为什么我的 key 没生效」时读它。
@@ -162,7 +169,12 @@ def load_secrets() -> dict:
         return _set_error(f"{path} 解不开，按未配置处理：{exc}")
     if not isinstance(data, dict):
         return _set_error(f"{path} 内容不是 JSON 对象，已忽略")
-    return {k: data[k] for k in SECRET_FIELDS if k in data}
+    result = {k: data[k] for k in SECRET_FIELDS if k in data}
+    smtp = data.get("smtp")
+    if isinstance(smtp, dict):
+        # 没有 SMTP 段时不给这个键：调用方靠 `"smtp" in data` 判断有没有配过
+        result["smtp"] = {k: smtp[k] for k in SMTP_FIELDS if k in smtp}
+    return result
 
 
 def save_secrets(data: dict) -> None:
@@ -174,6 +186,10 @@ def save_secrets(data: dict) -> None:
         "model": str((data or {}).get("model") or ""),
         "ack_privacy": bool((data or {}).get("ack_privacy", False)),
     }
+    smtp = (data or {}).get("smtp")
+    if isinstance(smtp, dict):
+        # 类型不强转：port 可为 int，use_tls 可为 bool，原样落盘
+        payload["smtp"] = {k: smtp[k] for k in SMTP_FIELDS if k in smtp}
     plain = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     blob = _MAGIC + _protect(plain)
 
@@ -200,10 +216,19 @@ def update_secrets(changes: dict) -> dict:
     """局部更新：只覆盖传进来的非 None 字段，返回更新后的完整内容。
 
     ``None`` 表示「这次不动这个字段」——CLI 只给 ``--model`` 时不该把
-    已经存下的 key 抹掉。
+    已经存下的 key 抹掉。``smtp`` 是嵌套字典，按已知字段逐项合并，
+    不会把没提的 SMTP 字段（以及 AI 凭据）一起抹掉。
     """
     data = load_secrets()
     for key, value in (changes or {}).items():
+        if key == "smtp":
+            if isinstance(value, dict):
+                merged = dict(data.get("smtp") or {})
+                for field, field_value in value.items():
+                    if field in SMTP_FIELDS and field_value is not None:
+                        merged[field] = field_value
+                data["smtp"] = merged
+            continue
         if key in SECRET_FIELDS and value is not None:
             data[key] = value
     save_secrets(data)

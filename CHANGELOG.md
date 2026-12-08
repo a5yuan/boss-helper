@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- 邮件发送库层（P4，ADR-0009）：`src/email/guard.py` 发送闸门（收件人永久去重、同域每天 1 封、每日上限 10、最小间隔 60 秒）、`src/email/sender.py` SMTP 发信与 `output/email_sent.jsonl` 发送记录、`python -m src.email check/send/config` 自测入口。SMTP 凭据走三层优先级（环境变量 `BOSS_SMTP_*` > DPAPI 加密的 `secrets.dat` > `config.yaml`），整层取一；失败不自动重试；发送前默认交互确认；附件只带 1 个 PDF。本层不发真邮件，也不改前端
 - 邮件草稿生成与复核页预览（P3，ADR-0009）：新增 `src/email/compose.py`，按笔记标题、关键词命中与简历文件名拼中文正文，附件只保留 1 个简历 PDF、视频一律走链接；模板默认值留在代码里（ADR-0007），`GET /api/email/preview` 返回示例草稿，复核页新增「邮件预览」弹窗。只生成不发送，SMTP 留到 P4
 - 简历库与提示词可配置（ADR-0007）：新增 `src/ai/prompts.py`，默认提示词留在代码里、`prompts/*.md` 只做覆盖，保存时用 `string.Formatter().parse()` 校验占位符（缺 `{resume}` 或出现未知字段直接拒），`POST reset` 删文件回默认；计划缓存键从「采集文件+简历」扩成「采集文件+简历+提示词指纹+模型」，改一个字就重建
 - 设置弹窗新增「简历」与「提示词」两组：简历列表可增删、改方向关键词、选默认，路径由系统文件对话框选取（PowerShell 子进程，避开 tkinter 跨线程崩溃与 GBK 输出乱码两处坑），失效路径标红但不阻止保存；提示词两段可编辑、改动半段才落盘、恢复默认要二次确认，校验失败按条列出

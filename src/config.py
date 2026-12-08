@@ -2,6 +2,7 @@ import os
 import shutil
 import sys
 
+from src.email.guard import DEFAULT_DAILY_LIMIT, DEFAULT_MIN_INTERVAL
 from src.utils import secrets_store
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -573,15 +574,156 @@ def load_ai_config() -> dict:
 
 
 def load_email_config() -> dict:
-    """邮件通道的展示配置（ADR-0009）。
+    """邮件通道配置（ADR-0009）。
 
-    只有署名与 GitHub 链接这类可以公开的字段；SMTP 授权码等发送凭据在 P4
-    接入时再走凭据层，这里不读取、不返回任何密码。
+    凭据走和 AI 同一套三层优先级：环境变量 ``BOSS_SMTP_*`` > 加密的
+    ``secrets.dat`` 的 ``smtp`` 段 > ``config.yaml`` 的 ``email`` 段。
+    **整层取一**：命中哪一层就整层用它的 host/port/user/password/use_tls，
+    不跨层拼装。层的存在判定是 ``host`` / ``user`` / ``password`` 三项全空
+    （任何一项有值就算这一层存在）。
+
+    ``sender_name`` 是展示字段不是凭据：取选中层的值，为空时回落
+    ``config.yaml`` 的 ``email.sender_name``；``github`` 永远只从 ``email``
+    段读。``daily_limit`` / ``min_interval`` 也永远只从 ``email`` 段读，
+    非法值回落默认值（默认值在 :mod:`src.email.guard`，单一来源）。
+
+    返回值里的 ``source`` 说明这次用的是哪一层（``env`` / ``secrets`` /
+    ``file`` / ``none``）。密码只出现在返回值里，**不打印、不进 tracer**。
     """
     raw = _read_yaml().get("email") or {}
     if not isinstance(raw, dict):
         raw = {}
+    layer, source = _resolve_smtp_credentials(raw)
+    if source in ("file", "none"):
+        # 加密存储没被用上时才可能有线索：文件坏了 / 换机器解不开
+        reason = secrets_store.last_error()
+        if reason:
+            _dt("load_email_config", "加密存储不可用，已降级", {"reason": reason}, scope="error")
+    sender_name = str(layer.get("sender_name") or "").strip() \
+        or str(raw.get("sender_name") or "").strip()
     return {
-        "sender_name": str(raw.get("sender_name") or "").strip(),
+        "host": layer["host"],
+        "port": layer["port"],
+        "user": layer["user"],
+        "password": layer["password"],
+        "use_tls": layer["use_tls"],
+        "sender_name": sender_name,
         "github": str(raw.get("github") or "").strip(),
+        "daily_limit": _email_int(raw.get("daily_limit"), DEFAULT_DAILY_LIMIT),
+        "min_interval": _email_int(raw.get("min_interval"), DEFAULT_MIN_INTERVAL),
+        "source": source,
     }
+
+
+# ── SMTP 凭据三层解析（与 AI 凭据同一套形状） ────────────────────────────────
+#
+# 优先级：环境变量 BOSS_SMTP_* > DPAPI 加密的 secrets.dat 的 smtp 段 >
+# config.yaml 的 email 段。**整层取一**：命中哪一层就整层用它的 host/port/
+# user/password/use_tls，不跨层拼装。约束见 docs/adr/0009-xiaohongshu-email-channel.md
+# 第 3 节与 docs/subsystems/email-send.md。
+
+# 一层里这些字段全空 = 这一层不存在
+_SMTP_CREDENTIAL_FIELDS = ("host", "user", "password")
+
+# 默认值写在这里，config.yaml 只做覆盖
+SMTP_DEFAULT_PORT = 465
+SMTP_DEFAULT_USE_TLS = True
+
+
+def _email_int(value, default: int) -> int:
+    """把配置里的数字字段转成 int；非法类型 / 空值回落默认。"""
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _email_bool(value, default: bool) -> bool:
+    """把配置里的布尔字段转成 bool；认不出的写法回落默认。"""
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return default
+    text = str(value).strip().lower()
+    if text in ("1", "true", "yes", "on"):
+        return True
+    if text in ("0", "false", "no", "off"):
+        return False
+    return default
+
+
+def _email_port(value) -> int:
+    """端口：非法值（越界 / 非数字）回落默认 465。"""
+    port = _email_int(value, SMTP_DEFAULT_PORT)
+    if port <= 0 or port > 65535:
+        return SMTP_DEFAULT_PORT
+    return port
+
+
+def _smtp_env_layer() -> dict | None:
+    """环境变量层。``BOSS_SMTP_HOST/USER/PASSWORD`` 全空时这一层不存在。"""
+    layer = {
+        "host": (os.environ.get("BOSS_SMTP_HOST") or "").strip(),
+        "port": _email_port(os.environ.get("BOSS_SMTP_PORT")),
+        "user": (os.environ.get("BOSS_SMTP_USER") or "").strip(),
+        "password": (os.environ.get("BOSS_SMTP_PASSWORD") or "").strip(),
+        "use_tls": _email_bool(os.environ.get("BOSS_SMTP_USE_TLS"), SMTP_DEFAULT_USE_TLS),
+        "sender_name": (os.environ.get("BOSS_SMTP_SENDER_NAME") or "").strip(),
+    }
+    if not any(layer[k] for k in _SMTP_CREDENTIAL_FIELDS):
+        return None
+    return layer
+
+
+def _smtp_secrets_layer() -> dict | None:
+    """加密存储层。文件不存在 / 没有 smtp 段 / 解不开 → 这一层不存在。"""
+    data = secrets_store.load_secrets()
+    smtp = data.get("smtp")
+    if not isinstance(smtp, dict):
+        return None
+    layer = {
+        "host": str(smtp.get("host") or "").strip(),
+        "port": _email_port(smtp.get("port")),
+        "user": str(smtp.get("user") or "").strip(),
+        "password": str(smtp.get("password") or "").strip(),
+        "use_tls": _email_bool(smtp.get("use_tls"), SMTP_DEFAULT_USE_TLS),
+        "sender_name": str(smtp.get("sender_name") or "").strip(),
+    }
+    if not any(layer[k] for k in _SMTP_CREDENTIAL_FIELDS):
+        return None
+    return layer
+
+
+def _smtp_file_layer(raw: dict) -> dict | None:
+    """config.yaml 的 ``email`` 段（明文）。凭据三项全空时这一层不存在。"""
+    layer = {
+        "host": str(raw.get("host") or "").strip(),
+        "port": _email_port(raw.get("port")),
+        "user": str(raw.get("user") or "").strip(),
+        "password": str(raw.get("password") or "").strip(),
+        "use_tls": _email_bool(raw.get("use_tls"), SMTP_DEFAULT_USE_TLS),
+        "sender_name": str(raw.get("sender_name") or "").strip(),
+    }
+    if not any(layer[k] for k in _SMTP_CREDENTIAL_FIELDS):
+        return None
+    return layer
+
+
+def _resolve_smtp_credentials(raw: dict) -> tuple[dict, str]:
+    """三层取一，返回 ``(SMTP 凭据字段, 来源)``；来源取 env / secrets / file / none。
+
+    ``raw`` 是 config.yaml 的 ``email`` 段（调用方已经读好了就传进来）。
+    """
+    for source, layer in (("env", _smtp_env_layer()),
+                          ("secrets", _smtp_secrets_layer()),
+                          ("file", _smtp_file_layer(raw))):
+        if layer:
+            return layer, source
+    return {
+        "host": "",
+        "port": SMTP_DEFAULT_PORT,
+        "user": "",
+        "password": "",
+        "use_tls": SMTP_DEFAULT_USE_TLS,
+        "sender_name": "",
+    }, "none"
