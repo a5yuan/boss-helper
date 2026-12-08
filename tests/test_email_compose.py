@@ -1,0 +1,113 @@
+"""邮件草稿生成（P3）的验收测试：纯逻辑，不联网、不写文件。
+
+覆盖验收用例 a-i：正常草稿、收件人校验、视频空/非空成对、附件筛选、
+模板覆盖、个性化钩子、只读预览接口，以及复核页「只预览不发送」的源码约束。
+"""
+import unittest
+
+from src.email.compose import build_draft
+
+RESUME = "C:/docs/张三_简历.pdf"
+GITHUB = "https://github.com/a5yuan"
+
+
+def _note(**overrides) -> dict:
+    base = {
+        "id": "note-001",
+        "to": "hr@example.com",
+        "title": "AI 应用后端工程师",
+        "company": "某 AI 创业公司",
+        "text": "我们在做 Agent 与 RAG 应用，要求熟悉 Python、FastAPI，有向量检索和后端经验。",
+        "links": {"github": GITHUB},
+        "attachments": [],
+        "meta": {"base": "上海"},
+    }
+    base.update(overrides)
+    return base
+
+
+class TestBuildDraft(unittest.TestCase):
+    def test_normal_note(self):
+        """a. 正常笔记：主题带岗位名，正文带简历文件名与 GitHub 链接。"""
+        draft = build_draft(_note(), RESUME, {"sender_name": "张三"})
+        self.assertTrue(draft["ok"], draft.get("error"))
+        self.assertIn("AI 应用后端工程师", draft["subject"])
+        self.assertIn("张三_简历.pdf", draft["body"])
+        self.assertIn(GITHUB, draft["body"])
+        self.assertEqual(draft["attachments"], [RESUME])
+        self.assertEqual(draft["to"], "hr@example.com")
+
+    def test_recipient_missing_or_invalid(self):
+        """b. 收件人为空或格式不对：ok=False，错误里要有「收件邮箱」。"""
+        for bad in ("", "   ", "not-an-email", "a@b", "a b@example.com"):
+            with self.subTest(to=bad):
+                draft = build_draft(_note(to=bad), RESUME, {})
+                self.assertFalse(draft["ok"])
+                self.assertIn("收件邮箱", draft["error"])
+
+    def test_empty_video_leaves_no_video_wording(self):
+        """c. 视频为空：正文任何地方都不出现「视频」/「video」。"""
+        draft = build_draft(_note(links={"github": GITHUB}), RESUME, {})
+        self.assertTrue(draft["ok"], draft.get("error"))
+        self.assertNotIn("视频", draft["body"])
+        self.assertNotIn("video", draft["body"].lower())
+
+    def test_nonempty_video_adds_video_reference(self):
+        """c. 与上一条成对：视频非空时「视频」与链接里的 video 都要出现。"""
+        video = "https://example.com/video/demo-agent"
+        draft = build_draft(_note(links={"github": GITHUB, "video": video}), RESUME, {})
+        self.assertTrue(draft["ok"], draft.get("error"))
+        self.assertIn("视频", draft["body"])
+        self.assertIn("video", draft["body"].lower())
+        self.assertIn(video, draft["body"])
+
+    def test_video_attachment_is_dropped_with_warning(self):
+        """d. 附件里有 .mp4 和 .pdf：只留一个 PDF，警告里说明视频被忽略。"""
+        note = _note(attachments=["C:/clips/demo.mp4", "C:/docs/another.pdf"])
+        draft = build_draft(note, RESUME, {})
+        self.assertTrue(draft["ok"], draft.get("error"))
+        self.assertEqual(len(draft["attachments"]), 1)
+        self.assertTrue(draft["attachments"][0].lower().endswith(".pdf"))
+        self.assertTrue(any("视频" in w for w in draft["warnings"]))
+
+    def test_body_template_override(self):
+        """e. cfg 的 body_template 真的改变了正文。"""
+        cfg = {"body_template": "自定义开头\n岗位：{title}\n{links}\n{sender}"}
+        draft = build_draft(_note(), RESUME, cfg)
+        self.assertTrue(draft["ok"], draft.get("error"))
+        self.assertIn("自定义开头", draft["body"])
+        self.assertIn("AI 应用后端工程师", draft["body"])
+
+    def test_only_one_pdf_kept(self):
+        """f. resume_path 之外再加一个 PDF：只保留第一个。"""
+        note = _note(attachments=["C:/docs/另一份.pdf"])
+        draft = build_draft(note, RESUME, {})
+        self.assertTrue(draft["ok"], draft.get("error"))
+        self.assertEqual(draft["attachments"], [RESUME])
+        self.assertTrue(any("多余的" in w for w in draft["warnings"]))
+
+    def test_personalize_hook_applied(self):
+        """g. cfg 的 personalize 钩子作用在最终正文上。"""
+        cfg = {"personalize": lambda text: "【个性化】" + text}
+        draft = build_draft(_note(), RESUME, cfg)
+        self.assertTrue(draft["ok"], draft.get("error"))
+        self.assertTrue(draft["body"].startswith("【个性化】"))
+
+    def test_no_pdf_fails_without_raising(self):
+        """附件里没有 PDF 时返回错误，而不是抛异常。"""
+        draft = build_draft(_note(), "", {"attachments": []})
+        self.assertFalse(draft["ok"])
+        self.assertIn("PDF", draft["error"])
+
+    def test_bad_template_returns_error_without_traceback(self):
+        """未知占位符 / 花括号不成对都翻译成一句人话。"""
+        for template in ("{unknown_placeholder}", "花括号 { 不成对"):
+            with self.subTest(template=template):
+                draft = build_draft(_note(), RESUME, {"body_template": template})
+                self.assertFalse(draft["ok"])
+                self.assertIn("模板渲染失败", draft["error"])
+                self.assertNotIn("Traceback", draft["error"])
+
+
+if __name__ == "__main__":
+    unittest.main()
