@@ -255,9 +255,17 @@ class TestXhsList(unittest.TestCase):
 
 
 class TestXhsClick(unittest.TestCase):
+    def test_click_land_timeout_defaults_to_2_5s_and_is_configurable(self):
+        # 实测详情浮层约 2s 才把 note id 写进 URL；1s 会把成功点击误判成失败。
+        self.assertEqual(XhsAdapter()._click_land_timeout, 2.5)
+        self.assertEqual(
+            XhsAdapter(click_timing={"click_land_timeout_s": 0.05})._click_land_timeout,
+            0.05,
+        )
+
     def test_click_card_uses_native_mouse_events_not_js_click(self):
         page = FakeXhsPage(cards_fixture())
-        adapter = XhsAdapter(page, {"click_settle_s": 0})
+        adapter = XhsAdapter(page, {"click_settle_s": 0, "click_land_timeout_s": 0.02})
 
         result = adapter.click_card("abc123")
 
@@ -276,7 +284,8 @@ class TestXhsClick(unittest.TestCase):
 
     def test_click_card_missing_card_does_not_click(self):
         page = FakeXhsPage(cards_fixture())
-        result = XhsAdapter(page, {"click_settle_s": 0}).click_card("NOPE")
+        result = XhsAdapter(
+            page, {"click_settle_s": 0, "click_land_timeout_s": 0.02}).click_card("NOPE")
 
         self.assertFalse(result["ok"])
         self.assertEqual(result["reason"], "card_not_found")
@@ -284,7 +293,7 @@ class TestXhsClick(unittest.TestCase):
 
     def test_click_card_retries_once_then_reports_not_effective(self):
         page = FakeXhsPage(cards_fixture(), click_lands=False)
-        adapter = XhsAdapter(page, {"click_settle_s": 0})
+        adapter = XhsAdapter(page, {"click_settle_s": 0, "click_land_timeout_s": 0.02})
 
         result = adapter.click_card("abc123")
 

@@ -78,6 +78,9 @@ class XhsAdapter:
         self._click_timing = dict(click_timing or {})
         settle = self._click_timing.get("click_settle_s", 0.6)
         self._click_settle = float(settle) if settle is not None else 0.6
+        # 实测详情浮层约 2s 才把 note id 写进 URL；1s 会把成功点击误判成失败。
+        land = self._click_timing.get("click_land_timeout_s", 2.5)
+        self._click_land_timeout = float(land) if land is not None else 2.5
         # 同一实例内缓存卡片标题 / 作者；read_detail 时页面已经换成详情浮层，
         # 列表 DOM 可能不在，靠这里补 title / company。
         self._titles: dict[str, str] = {}
@@ -277,7 +280,8 @@ class XhsAdapter:
                 last = {"index": index if isinstance(index, int) else -1, "total": total}
                 if not info.get("ok"):
                     reason = str(info.get("reason") or "not_found")
-                    _dt("click_card", "not_found", {"note_id": note_id[:32], "total": total})
+                    _dt("click_card", "locate_failed",
+                        {"note_id": note_id[:32], "total": total, "reason": reason})
                     return {"ok": False, "index": -1, "total": total, "reason": reason}
                 x, y = info.get("x"), info.get("y")
                 if not isinstance(x, int) or not isinstance(y, int):
@@ -309,7 +313,9 @@ class XhsAdapter:
             if self._click_settle:
                 time.sleep(self._click_settle)
 
-    def _wait_click_landed(self, note_id: str, timeout: float = 1.0) -> bool:
+    def _wait_click_landed(self, note_id: str, timeout: float | None = None) -> bool:
+        """等 URL 里出现 note id（详情浮层打开后 SPA 才改 URL），不是等 DOM。"""
+        timeout = self._click_land_timeout if timeout is None else timeout
         deadline = time.time() + timeout
         while True:
             try:
@@ -318,7 +324,7 @@ class XhsAdapter:
                 raise
             except Exception:
                 url = ""
-            if note_id and note_id in str(url):
+            if note_id and f"/explore/{note_id}" in str(url):
                 return True
             if time.time() >= deadline:
                 return False
