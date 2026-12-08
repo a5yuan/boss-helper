@@ -111,6 +111,16 @@ src.collector → server.tracer（仅函数内延迟 import）
 - **遗留**：`server/app.py:api_focus` 的 URL 兜底写死 `zhipin.com/job_detail/<eid>.html`。智联记录现在靠非空 `security_id` 走 click 分支绕开它；若某条记录缺 `security_id`，定位会跳到 BOSS 域名。改 `server/app.py` 时一并修。
 - **遗留**：`/api/focus` 的「打开聊天」直接执行 `src/js/click_chat.js`，没走 `adapter.open_chat`。实测该脚本在智联页面只匹配文本「立即沟通 / 继续沟通」，当前页面只有「立即投递」和隐藏的「继续沟通」，返回 `ok:false`，不会点到投递；但这是靠文本不重合挡住的，改 `server/app.py` 时应改为调用 `adapter.open_chat`。
 
+### 小红书（`site="xhs"`）
+
+- **采集进适配器，投递不支持**：`src/adapters/xhs/` 只实现搜索 / 列表 / 点击 / 读正文；`open_chat` 等投递方法一律返回 `{"ok": false, "reason": "unsupported: delivery_mode_email"}`，`delivery_mode = "unsupported"`。邮件投递是独立模块的事（ADR-0009）。
+- **必须原生点击**：直接 `Page.navigate` 到 `/explore/<id>` 会 404（缺 `xsec_token`）；卡片里的 `a[href="/explore/<id>"]` 是 `display:none`，卡片也没有 `__vue__`，取不到 token。唯一可行方式是对卡片坐标发 `Input.dispatchMouseEvent`（mouseMoved → mousePressed → mouseReleased），让 SPA 自己补 token。见 `docs/research/xhs-recon-2026-12-08.md`。侦察样本 18 次点击里 2 次未生效，适配器在 URL 未带上 note id 时补点一次。
+- **note id 来自隐藏 anchor 的 href**：列表扫描 `section.note-item`，从 `a[href*="/explore/"]` 的 href 正则取 note id；缺 href 的卡片直接跳过。正文节点是 `#detail-desc`。
+- **App 墙是 skip 不是失败**：正文出现「当前笔记暂时无法浏览 / 打开小红书App」时返回 `{success: false, skipped: true, skip_reason: "app_wall"}`，引擎不重试、不计解析失败。
+- **note id 兼作 encrypt_job_id**：小红书没有 BOSS 那种会话内 `securityId` 与持久化 id 的分层，note id 页面内稳定，`security_id` 与 `encrypt_job_id` 都填它，`/api/focus` 靠它走 click 分支。
+- **薪资固定「面议」**：笔记没有薪资字段；但 `collector.py` 的熔断分支把空薪资 / `****` 当成登录失效并停止采集。引擎不改，也不编造数字，所以列表卡片与详情统一用 `"面议"` 表示未标注。
+- **在线状态不支持**：`probe_online` 恒返回 `{"ok": false, "reason": "unsupported: note_has_no_online_state"}`，引擎按 unknown 放行。
+
 ## 测试方式
 
 自动化（假平台，无需浏览器或网络）：
