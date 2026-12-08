@@ -195,7 +195,8 @@ def record_sent(draft: dict, result: dict, now: datetime | None = None) -> None:
     """追加一行发送记录。写失败不抛，走 tracer。
 
     失败的行也写：排查「为什么这封没发出去」要靠它。``check_send`` 只把
-    ``ok`` 为真的行算作「发过」。
+    ``ok`` 为真的行算作「发过」；``category`` 让闸门区分永久失败（recipient）
+    和临时失败（network / unknown）。
     """
     draft = draft if isinstance(draft, dict) else {}
     result = result if isinstance(result, dict) else {}
@@ -205,6 +206,7 @@ def record_sent(draft: dict, result: dict, now: datetime | None = None) -> None:
         "subject": str(draft.get("subject") or "").strip(),
         "ok": bool(result.get("ok")),
         "reason": str(result.get("reason") or ("ok" if result.get("ok") else "")),
+        "category": str(result.get("category") or ""),
         "message_id": str(result.get("message_id") or ""),
     }
     try:

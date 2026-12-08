@@ -71,6 +71,44 @@ class TestDuplicateRecipientIsPermanent(unittest.TestCase):
                          "duplicate_recipient")
 
 
+class TestRecipientHardFailure(unittest.TestCase):
+    """收件人被服务器拒收是永久失败；网络类临时失败必须允许重试。"""
+
+    @staticmethod
+    def _failure(category: str, to: str = "hr@example.com",
+                 reason: str = "recipient_refused") -> dict:
+        return {"to": to, "at": (NOW - timedelta(days=3)).isoformat(timespec="seconds"),
+                "ok": False, "reason": reason, "category": category}
+
+    def test_same_address_recipient_failure_blocks(self):
+        history = [self._failure("recipient")]
+        self.assertEqual(check_send(_draft(), history, CFG, NOW),
+                         {"ok": False, "reason": "recipient_hard_failed"})
+
+    def test_network_failure_allows_retry(self):
+        history = [self._failure("network", reason="network_error")]
+        self.assertEqual(check_send(_draft(), history, CFG, NOW)["reason"], "ok")
+
+    def test_unknown_failure_allows_retry(self):
+        history = [self._failure("unknown", reason="unknown_error")]
+        self.assertEqual(check_send(_draft(), history, CFG, NOW)["reason"], "ok")
+
+    def test_legacy_failure_without_category_allows_retry(self):
+        row = {"to": "hr@example.com", "at": (NOW - timedelta(days=3)).isoformat(timespec="seconds"),
+               "ok": False, "reason": "recipient_refused"}
+        self.assertEqual(check_send(_draft(), [row], CFG, NOW)["reason"], "ok")
+
+    def test_recipient_failure_for_other_address_does_not_block(self):
+        history = [self._failure("recipient", to="other@other.example")]
+        self.assertEqual(check_send(_draft(), history, CFG, NOW)["reason"], "ok")
+
+    def test_duplicate_recipient_wins_over_hard_failure(self):
+        """顺序：成功发过优先报 duplicate_recipient，再报 recipient_hard_failed。"""
+        history = [_row(to="hr@example.com"), self._failure("recipient")]
+        self.assertEqual(check_send(_draft(), history, CFG, NOW)["reason"],
+                         "duplicate_recipient")
+
+
 class TestDomainToday(unittest.TestCase):
     def test_same_domain_next_day_passes(self):
         history = [_row(to="other@example.com", at=NOW - timedelta(days=1))]

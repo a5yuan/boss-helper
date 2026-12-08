@@ -276,13 +276,22 @@ class TestRecordAndHistory(SenderCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0], {"at": "2026-12-08T09:30:26", "to": "hr@example.com",
                                    "subject": "应聘 后端工程师", "ok": True,
-                                   "reason": "ok", "message_id": "<abc@example>"})
+                                   "reason": "ok", "category": "",
+                                   "message_id": "<abc@example>"})
 
     def test_failed_send_is_recorded(self):
-        sender.record_sent(_draft(), {"ok": False, "reason": "auth_failed"})
+        sender.record_sent(_draft(), {"ok": False, "reason": "auth_failed",
+                                      "category": "credential"})
         rows = sender.load_history()
         self.assertEqual(rows[0]["ok"], False)
         self.assertEqual(rows[0]["reason"], "auth_failed")
+        self.assertEqual(rows[0]["category"], "credential")
+
+    def test_recipient_failure_category_survives_roundtrip(self):
+        """闸门靠 category 区分永久失败与临时失败，必须真的落盘。"""
+        sender.record_sent(_draft(), {"ok": False, "reason": "recipient_refused",
+                                      "category": "recipient"})
+        self.assertEqual(sender.load_history()[0]["category"], "recipient")
 
     def test_ok_count(self):
         sender.record_sent(_draft(), {"ok": True, "message_id": "<1>"})

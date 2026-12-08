@@ -65,6 +65,22 @@ def _sent_rows(history) -> list[dict]:
     return [row for row in history if isinstance(row, dict) and _is_sent(row)]
 
 
+def _failed_rows(history) -> list[dict]:
+    """只留发送失败的行（``ok`` 为假）。非 dict 行直接丢弃。"""
+    if not isinstance(history, list):
+        return []
+    return [row for row in history if isinstance(row, dict) and not _is_sent(row)]
+
+
+def _is_recipient_hard_failure(row: dict) -> bool:
+    """这一行是不是「收件人被服务器拒收」的永久失败。
+
+    只有 ``category == "recipient"`` 才算。``network`` / ``unknown`` 是临时问题，
+    必须允许重试，不能因为一次网络抖动就永久拉黑一个地址。
+    """
+    return str(row.get("category") or "") == "recipient"
+
+
 def check_send(draft: dict, history: list[dict], cfg: dict, now: datetime) -> dict:
     """判断这封草稿能不能发，返回严格 ``{"ok": bool, "reason": str}``。
 
@@ -72,10 +88,13 @@ def check_send(draft: dict, history: list[dict], cfg: dict, now: datetime) -> di
 
     1. 收件人为空或不含 ``@`` → ``no_recipient``
     2. 历史里成功发过同一收件人 → ``duplicate_recipient``（永久，不看时间）
-    3. 历史里当天成功发过同一公司域 → ``duplicate_domain_today``
-    4. 当天成功发送数 >= ``daily_limit`` → ``daily_limit``（<= 0 视为不限）
-    5. 距最近一次成功发送不足 ``min_interval`` 秒 → ``too_soon``（<= 0 视为不限）
-    6. 全过 → ``ok``
+    3. 历史里同一收件人被服务器拒收过（``category == "recipient"``）→
+       ``recipient_hard_failed``。永久失败不再试，反复投坏地址只会伤发件箱信誉；
+       ``network`` / ``unknown`` 是临时问题，不触发这条
+    4. 历史里当天成功发过同一公司域 → ``duplicate_domain_today``
+    5. 当天成功发送数 >= ``daily_limit`` → ``daily_limit``（<= 0 视为不限）
+    6. 距最近一次成功发送不足 ``min_interval`` 秒 → ``too_soon``（<= 0 视为不限）
+    7. 全过 → ``ok``
 
     ``now`` 必须由调用方注入，模块内不调用 ``datetime.now()``。
     """
@@ -95,6 +114,10 @@ def check_send(draft: dict, history: list[dict], cfg: dict, now: datetime) -> di
     for row in sent:
         if _normalize_address(row.get("to")) == to:
             return {"ok": False, "reason": "duplicate_recipient"}
+
+    for row in _failed_rows(history):
+        if _normalize_address(row.get("to")) == to and _is_recipient_hard_failure(row):
+            return {"ok": False, "reason": "recipient_hard_failed"}
 
     today = now.date()
     today_count = 0
