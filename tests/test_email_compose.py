@@ -97,10 +97,12 @@ class TestBuildDraft(unittest.TestCase):
         self.assertTrue(draft["body"].startswith("【个性化】"))
 
     def test_no_pdf_fails_without_raising(self):
-        """附件里没有 PDF 时返回错误，而不是抛异常。"""
-        draft = build_draft(_note(), "", {"attachments": []})
+        """resume_path 为空且笔记附件里没有 PDF 时返回错误，而不是抛异常。"""
+        note = _note(attachments=["C:/clips/demo.mp4"])
+        draft = build_draft(note, "", {})
         self.assertFalse(draft["ok"])
         self.assertIn("PDF", draft["error"])
+        self.assertNotIn("Traceback", draft["error"])
 
     def test_bad_template_returns_error_without_traceback(self):
         """未知占位符 / 花括号不成对都翻译成一句人话。"""

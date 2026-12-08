@@ -1269,7 +1269,7 @@ def api_review_page():
 
 # 示例数据只用于让复核页把字段都显示出来，不代表真实岗位。
 _SAMPLE_EMAIL_NOTE = {
-    "id": "sample-note-001",
+    "note_id": "sample-note-001",
     "to": "hr@example.com",
     "title": "AI 应用后端工程师（Agent / RAG）",
     "company": "某 AI 创业公司",

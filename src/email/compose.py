@@ -33,14 +33,14 @@ HIGHLIGHT_VOCAB = (
     "Python", "FastAPI", "Django", "Flask", "Agent", "RAG", "LLM",
     "大模型", "向量", "检索", "机器学习", "算法", "后端", "前端",
     "React", "Vue", "SQL", "Docker", "Kubernetes", "微服务", "分布式",
-    "爬虫", "NLP", "PyTorch", "TensorFlow", "LangChain", "数据",
+    "ETL", "NLP", "PyTorch", "TensorFlow", "LangChain", "数据",
 )
 HIGHLIGHT_LIMIT = 4
 HIGHLIGHT_SENTENCE = "笔记里提到 {words}，这些方向我有对应经验。"
 # 没命中任何关键词时只表达兴趣，不编造技能，避免把不存在的经验写进邮件。
 NO_HIGHLIGHT_SENTENCE = "看到这个方向后我很感兴趣，希望进一步了解岗位的具体需求。"
 
-# 视频附件一律不带：ADR-0009 决定演示走正文链接，视频附件会拉高 spam 评分。
+# 视频附件一律不带：ADR-0009 决定演示走正文链接，视频附件会拉高垃圾邮件评分。
 VIDEO_EXTS = (".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v")
 
 _EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
@@ -63,8 +63,8 @@ def _first_text(source: dict, keys: tuple[str, ...]) -> str:
         value = source.get(key)
         if value is None:
             continue
-        text = str(value)
-        if text.strip():
+        text = str(value).strip()
+        if text:
             return text
     return ""
 
@@ -140,7 +140,7 @@ def _collect_attachments(note: dict, resume_path: str) -> tuple[list[str], list[
         ext = os.path.splitext(path)[1].lower()
         if ext in VIDEO_EXTS:
             warnings.append(
-                f"附件 {_basename(path)} 是视频，已忽略：视频附件会拉高 spam 评分，"
+                f"附件 {_basename(path)} 是视频，已忽略：视频附件会拉高垃圾邮件评分，"
                 "演示内容请走正文链接（ADR-0009）。"
             )
             continue
@@ -179,7 +179,7 @@ def build_draft(note: dict, resume_path: str, cfg: dict) -> dict:
 
     title = _first_text(note, ("title",))
     company = _first_text(note, ("company",))
-    note_id = _first_text(note, ("id", "note_id", "job_id", "encrypt_job_id"))
+    note_id = _first_text(note, ("note_id", "job_id", "encrypt_job_id", "id"))
     text = _first_text(note, ("text", "jd", "body", "desc"))
     sender = _first_text(cfg, ("sender_name",))
 
