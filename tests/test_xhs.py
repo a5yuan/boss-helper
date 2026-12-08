@@ -388,6 +388,26 @@ class TestXhsDetail(unittest.TestCase):
         self.assertEqual(detail["error"], "timeout")
         self.assertIn("message", detail)
 
+    def test_detail_payload_attaches_extracted_fields(self):
+        adapter = XhsAdapter()
+        body = "招 AI 工程师\nBase：杭州 / 余杭\n📮 hi@example.com"
+
+        detail = XhsAdapter._detail_payload(
+            adapter, "note-1", body, {"title": "笔记标题", "url": "u"})
+
+        self.assertEqual(detail["location"], "杭州 / 余杭")
+        self.assertEqual(detail["base"], "杭州 / 余杭")
+        self.assertEqual(
+            detail["contacts"],
+            {"email": "hi@example.com", "emails": ["hi@example.com"]},
+        )
+        # 抽不到公司名时仍回退到作者（这里没有作者，保持空）。
+        self.assertEqual(detail["company"], "")
+        self.assertFalse(detail["is_agency"])
+        self.assertEqual(detail["agency_hits"], [])
+        self.assertEqual(detail["jd"], body)
+        self.assertEqual(detail["salary"], "面议")
+
 
 class TestXhsLoginProbe(unittest.TestCase):
     def test_login_container_means_not_logged_in(self):

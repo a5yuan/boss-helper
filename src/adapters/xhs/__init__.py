@@ -31,6 +31,7 @@ from src.adapters.base import (
 from src.core.browser import StopError
 from src.core.js_loader import load_js
 from src.focus_lock import foreground
+from src.xhs.extract import extract_note
 
 HOME_URL = "https://www.xiaohongshu.com/explore"
 LOGIN_URL = "https://www.xiaohongshu.com/website-login"
@@ -379,6 +380,7 @@ class XhsAdapter:
     def _detail_payload(self, note_id: str, body: str, info: dict) -> dict:
         title = self._titles.get(note_id) or str(info.get("title") or "") or f"笔记 {note_id}"
         author = self._authors.get(note_id) or ""
+        extracted = extract_note(body, title)
         return {
             "success": True,
             "source": "xhs-note",
@@ -387,7 +389,7 @@ class XhsAdapter:
             "encrypt_job_id": note_id,
             "title": title,
             "salary": NOTE_SALARY,
-            "location": "",
+            "location": extracted["base"],
             "area": "",
             "experience": "",
             "degree": "",
@@ -399,7 +401,7 @@ class XhsAdapter:
             "skills": [],
             "welfare": [],
             "job_labels": [],
-            "company": author,
+            "company": extracted["company"] or author,
             "company_stage": "",
             "company_scale": "",
             "industry": "",
@@ -407,6 +409,13 @@ class XhsAdapter:
             "company_labels": [],
             "note_url": str(info.get("url") or ""),
             "platform": self.site,
+            "base": extracted["base"],
+            "is_agency": extracted["is_agency"],
+            "agency_hits": extracted["agency_hits"],
+            "contacts": {
+                "email": extracted["email"],
+                "emails": extracted["emails"],
+            },
         }
 
     def open_chat(self, job_id: str) -> dict:
