@@ -84,6 +84,9 @@ class XhsAdapter:
         self._click_land_timeout = float(land) if land is not None else 2.5
         # 同一实例内缓存卡片标题 / 作者；read_detail 时页面已经换成详情浮层，
         # 列表 DOM 可能不在，靠这里补 title / company。
+        # 从小红书详情浮层回到列表时用得上：详情是同一标签页内的路由切换，
+        # 读完正文如果不回来，后续 click_card 找不到任何卡片（实测卡死）。
+        self._list_url = ""
         self._titles: dict[str, str] = {}
         self._authors: dict[str, str] = {}
 
@@ -278,6 +281,15 @@ class XhsAdapter:
             index = index if isinstance(index, int) else -1
             total = info.get("total", 0)
             total = total if isinstance(total, int) else 0
+            if not info.get("ok") and total == 0:
+                # 可能还停在上一篇的详情浮层里：先回列表，再试一次
+                if self._restore_list():
+                    info = self._dispatch_click(note_id)
+                    index = info.get("index", -1)
+                    index = index if isinstance(index, int) else -1
+                    total = info.get("total", 0)
+                    total = total if isinstance(total, int) else 0
+
             if not info.get("ok"):
                 reason = str(info.get("reason") or "not_found")
                 _dt("click_card", "dispatch_failed",
@@ -342,6 +354,73 @@ class XhsAdapter:
                 return False
             time.sleep(0.1)
 
+    def _page_url(self) -> str:
+        try:
+            return str(self.page.get_value(self.page.evaluate("location.href")) or "")
+        except StopError:
+            raise
+        except Exception:
+            return ""
+
+    def _card_count(self) -> int:
+        try:
+            raw = self.page.get_value(
+                self.page.evaluate("document.querySelectorAll('section.note-item').length"))
+            return int(raw or 0)
+        except StopError:
+            raise
+        except Exception:
+            return 0
+
+    def _restore_list(self, timeout: float = 8.0) -> bool:
+        """从笔记详情回到搜索结果页，返回是否已在列表上。
+
+        小红书的笔记是**同一标签页内的浮层路由**：点开卡片后 URL 变成
+        ``/explore/<id>``，列表卡片全部从 DOM 消失。读完不回来的话，
+        后续 click_card 一张卡都找不到，采集会停在那里干等（实测 10/20 卡死）。
+        """
+        if self.page is None:
+            return False
+        url = self._page_url()
+        if "search_result" in url and self._card_count() > 0:
+            self._list_url = url
+            return True
+
+        # 先试 history.back()：SPA 内部返回，比整页重载快得多
+        try:
+            self.page.evaluate("history.back()")
+        except StopError:
+            raise
+        except Exception:
+            pass
+
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            url = self._page_url()
+            if "search_result" in url and self._card_count() > 0:
+                self._list_url = url
+                _dt("restore_list", "back_ok", {"url": url[:80]})
+                return True
+            time.sleep(0.2)
+
+        # 兜底：直接重新导航到记住的列表地址
+        if self._list_url:
+            try:
+                self.page.send_cdp("Page.navigate", {"url": self._list_url})
+            except StopError:
+                raise
+            except Exception:
+                pass
+            deadline = time.time() + timeout
+            while time.time() < deadline:
+                if "search_result" in self._page_url() and self._card_count() > 0:
+                    _dt("restore_list", "navigate_ok", {"url": self._list_url[:80]})
+                    return True
+                time.sleep(0.2)
+
+        _dt("restore_list", "failed", {"url": self._page_url()[:80]})
+        return False
+
     def read_detail(self, job_id: str, max_wait: float = 3.0) -> dict:
         """轮询 ``#detail-desc`` 读正文；App 墙返回可识别的 skip，不抛异常。"""
         if self.page is None:
@@ -367,7 +446,10 @@ class XhsAdapter:
                     }
                 body = str(info.get("text") or "")
                 if body:
-                    return self._detail_payload(note_id, body, info)
+                    payload = self._detail_payload(note_id, body, info)
+                    # 读完立刻回列表：详情是同一标签页的浮层路由，不回就采集不下去
+                    payload["list_restored"] = self._restore_list()
+                    return payload
                 time.sleep(step)
                 elapsed += step
             return {"error": "timeout", "message": f"笔记正文未加载 ({max_wait}s)"}

@@ -102,6 +102,12 @@ class FakeXhsPage:
         if expression.startswith("location.href="):
             self.url = json.loads(expression.split("=", 1)[1])
             return None
+        # 回列表逻辑用到的两个最小表达式（放在最后，避免抢前面 xhs:* 脚本的分派）
+        if "section.note-item" in expression and "length" in expression:
+            return len(self.cards) if "search_result" in self.url else 0
+        if "history.back()" in expression:
+            self.url = XHS_SEARCH
+            return None
         return json.dumps(None)
 
     def get_value(self, result):
@@ -322,6 +328,43 @@ class TestXhsClick(unittest.TestCase):
         self.assertEqual(result["reason"], "click_not_effective")
         # 只兜底一次，不循环重试
         self.assertEqual(len(page.cdp_calls), 3)
+
+
+class TestXhsBackToList(unittest.TestCase):
+    """读完正文必须回到列表页。
+
+    小红书的笔记是同一标签页内的浮层路由：点开卡片后 URL 变成 /explore/<id>，
+    列表卡片全部消失。实测不回列表会让采集卡在 10/20 再也不动。
+    """
+
+    def test_read_detail_returns_list_restored_true(self):
+        page = FakeXhsPage(cards_fixture())
+        adapter = XhsAdapter(page)
+        adapter.list_jobs()
+        page.detail = {"ok": True, "text": "招聘 AI 工程师 hi@example.com",
+                       "app_wall": False, "title": "文档标题",
+                       "url": "https://www.xiaohongshu.com/explore/abc123"}
+        detail = adapter.read_detail("abc123")
+        self.assertTrue(detail["success"])
+        self.assertTrue(detail["list_restored"], "读完正文应当已经回到列表")
+
+    def test_restore_list_comes_back_from_detail_page(self):
+        page = FakeXhsPage(cards_fixture())
+        adapter = XhsAdapter(page)
+        adapter.list_jobs()
+        # 模拟停在详情页：URL 变了（此时卡片数按详情页算 0），history.back 后应回到列表
+        page.url = "https://www.xiaohongshu.com/explore/abc123?xsec_token=x"
+        self.assertTrue(adapter._restore_list(timeout=1.0))
+        self.assertIn("search_result", page.url)
+
+    def test_click_card_recovers_when_stuck_on_detail(self):
+        page = FakeXhsPage(cards_fixture())
+        adapter = XhsAdapter(page)
+        adapter.list_jobs()
+        page.url = "https://www.xiaohongshu.com/explore/abc123?xsec_token=x"
+        page.cards = cards_fixture()
+        result = adapter.click_card("abc123")
+        self.assertTrue(result["ok"], "卡在详情页时应先回列表再点")
 
 
 class TestXhsDetail(unittest.TestCase):
