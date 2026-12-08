@@ -72,7 +72,7 @@ src/utils/secrets_store.py →  只依赖标准库
 全部 mock，不发真邮件：
 
 ```bash
-python -m unittest tests.test_email_guard tests.test_email_sender tests.test_email_config -v
+python -m unittest tests.test_email_guard tests.test_email_sender tests.test_email_config tests.test_email_cli -v
 ```
 
 手动步骤（不真发）：
