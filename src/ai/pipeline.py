@@ -11,7 +11,7 @@ from src.ai.client import LLMClient
 from src.ai.exclude import check_job, exclusion_result
 from src.ai.prompts import prompt_fingerprint
 from src.ai.resume import ResumeError, ResumeLibrary, load_resume
-from src.ai.screen import channel_for_platform, screen_jobs
+from src.ai.screen import channel_for_job, channel_for_platform, screen_jobs
 from src.config import load_ai_config, platform_of_output_file
 from src.storage import events
 
@@ -173,9 +173,12 @@ def build_plan(source_path: str, limit: int | None = None, min_score: int | None
     min_score = ai_cfg["min_score"] if min_score is None else min_score
     out_path = plan_path_for(source_path)
     platform = platform_of_output_file(source_path) or ""
-    # 渠道由采集文件所在平台决定：xhs 用 email 模板，其余用 chat。
+    # 渠道优先按采集文件所在平台决定：xhs 用 email 模板，其余用 chat。
+    # 文件被挪出 output/{platform}/ 时路径推不出平台，这时看第一条岗位自带的
+    # platform，避免小红书计划悄悄套用 chat 模板和它的缓存键。
     # 指纹因此随渠道变化，email 计划不会借到 chat 的缓存条目。
-    channel = channel_for_platform(platform)
+    channel = (channel_for_platform(platform) if platform
+               else channel_for_job(jobs[0]) if jobs else "chat")
     prompt_hash = prompt_fingerprint(channel)
     model = ai_cfg["model"]
 

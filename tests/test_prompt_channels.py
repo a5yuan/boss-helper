@@ -261,6 +261,17 @@ class TestPipelineRecordsChannel(_TempPrompts):
         self.assertNotEqual(plan["prompt_hash"], prompts.prompt_fingerprint("chat"))
         self.assertIn("小红书笔记", _PipelineFakeClient.calls[0][1]["content"])
 
+    def test_moved_file_falls_back_to_job_platform(self):
+        """文件挪出 output/xhs 后路径推不出平台，仍按岗位自带 platform 走 email。"""
+        with open(self.jobs, "w", encoding="utf-8") as f:
+            json.dump([{"encrypt_job_id": "n1", "title": "找后端",
+                        "platform": "xhs", "jd": "做 Agent 与 RAG"}],
+                      f, ensure_ascii=False)
+        with mock.patch("src.ai.pipeline.platform_of_output_file", return_value=None):
+            plan = self.build_plan(self.jobs, resume_path=self.resume)
+        self.assertEqual(plan["channel"], "email")
+        self.assertEqual(plan["prompt_hash"], prompts.prompt_fingerprint("email"))
+
 
 if __name__ == "__main__":
     unittest.main()

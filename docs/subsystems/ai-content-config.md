@@ -44,8 +44,9 @@ system 提示词两边共用。
 
 `screen.channel_for_job(job)` 看 `job["platform"] == "xhs"`（兼容 `source == "xhs-note"`），
 `channel_for_platform(platform)` 看平台名；其余与未知值都回落 `chat`。
-`build_plan` 用采集文件所在平台决定渠道，把 `channel` 写进计划，并把渠道传给
-`screen_jobs` / `analyze_job`。
+`build_plan` 优先用采集文件所在平台决定渠道；文件被挪出 `output/{platform}/`
+导致路径推不出平台时，回落到第一条岗位的 `platform`。渠道写进计划的 `channel`
+字段，并传给 `screen_jobs` / `analyze_job`。
 
 `email` 的 `_brief` 把笔记里没有的字段填成「未提供」：`company`、`experience`、
 `degree` 为空时，以及 `salary` 为空或等于采集占位符「面议」时。模板里不出现
