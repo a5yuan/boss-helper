@@ -48,7 +48,9 @@ def _brief(job: dict, jd_limit: int = 1200, channel: str | None = None) -> dict:
         salary = "未提供"
     return {
         "title": job.get("title") or "",
-        "company": job.get("company") or ("未提供" if email else ""),
+        # 笔记类岗位本来就没有公司字段，作者就是发布者；先用作者，再退「未提供」
+        "company": (job.get("company") or job.get("author") or ""
+                    or ("未提供" if email else "")),
         "stage": job.get("company_stage") or "",
         "scale": job.get("company_scale") or "",
         "industry": f" · {job['industry']}" if job.get("industry") else "",

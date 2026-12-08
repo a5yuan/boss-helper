@@ -260,6 +260,7 @@ class TestXhsList(unittest.TestCase):
         }])
         job = XhsAdapter(page).list_jobs()["jobs"][0]
         self.assertEqual(job["title"], "AI 招聘")
+        # 列表卡片没有公司字段，company 继续用作者名（仅用于展示与查重）
         self.assertEqual(job["company"], "小明")
 
 
@@ -343,7 +344,9 @@ class TestXhsDetail(unittest.TestCase):
         self.assertEqual(detail["security_id"], "abc123")
         self.assertEqual(detail["encrypt_job_id"], "abc123")
         self.assertEqual(detail["title"], "AI 招聘")
-        self.assertEqual(detail["company"], "小明")
+        # 公司名宁可空着也别拿作者顶（ADR-0009），作者单独放 author
+        self.assertEqual(detail["company"], "")
+        self.assertEqual(detail["author"], "小明")
         self.assertEqual(detail["boss_name"], "小明")
         self.assertEqual(detail["salary"], "面议")
         self.assertEqual(detail["location"], "")
@@ -588,7 +591,9 @@ class TestXhsFullPipeline(unittest.TestCase):
         self.assertEqual(saved[0]["platform"], "xhs")
         self.assertEqual(saved[0]["salary"], "面议")
         self.assertIn("hi@example.com", saved[0]["jd"])
-        self.assertEqual(saved[0]["company"], "招聘小李")
+        # 正文里没写公司名 → company 为空，作者单独记在 author（ADR-0009）
+        self.assertEqual(saved[0]["company"], "")
+        self.assertEqual(saved[0]["author"], "招聘小李")
 
 
 if __name__ == "__main__":

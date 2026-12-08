@@ -401,7 +401,10 @@ class XhsAdapter:
             "skills": [],
             "welfare": [],
             "job_labels": [],
-            "company": extracted["company"] or author,
+            # 公司名宁可空着也别拿作者顶（ADR-0009）：作者昵称当公司会让模型误判，
+            # 作者信息单独放 author，提示词那边知道怎么用。
+            "company": extracted["company"],
+            "author": author,
             "company_stage": "",
             "company_scale": "",
             "industry": "",
