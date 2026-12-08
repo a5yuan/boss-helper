@@ -7,9 +7,11 @@ import locale
 import os
 import pathlib
 import pkgutil
+import queue
 import threading
 import time
 import uuid
+from datetime import datetime
 
 import requests
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
@@ -30,6 +32,10 @@ from src.config import (
     save_start_params,
 )
 from src.core.cities import get_cities, refresh_from_browser
+from src.email.compose import build_draft
+from src.email.guard import check_send
+from src.email.routing import draft_for_job
+from src.email.sender import load_history, record_sent, send_mail
 
 from .session import session
 from .tracer import tracer
@@ -291,6 +297,9 @@ async def ws_endpoint(ws: WebSocket):
         while True:
             # 一条连接转发所有平台的采集事件，每条事件自带 task_id
             for ev in session.drain_events():
+                await ws.send_json(ev)
+            # 邮件批量发送的进度事件走同一条连接（形状里带 type 区分）
+            for ev in _drain_email_events():
                 await ws.send_json(ev)
             await asyncio.sleep(0.15)
     except WebSocketDisconnect:
@@ -1324,13 +1333,27 @@ def _preview_email_inputs() -> tuple[str, dict]:
 
 
 @app.get("/api/email/preview")
-def api_email_preview():
-    """邮件草稿只读预览。
+def api_email_preview(file: str = "", job_id: str = "", platform: str = ""):
+    """邮件草稿预览：给了岗位就生成真实草稿，否则给示例。
 
-    P3 只生成和预览，SMTP 发送在 P4，这里不发任何邮件。
-    示例数据优先用用户配置，没有配置时用占位符。
+    P5 起复核页会传 ``file`` + ``job_id`` 看真实草稿（只生成，不发送）；
+    三个参数缺任何一个都退回示例，让前端在还没选岗位时也能把字段渲染出来。
     """
-    from src.email.compose import build_draft
+    if file.strip() and job_id.strip() and platform.strip():
+        try:
+            jobs = _load_email_jobs(file, platform)
+            job = _find_email_job(jobs, job_id.strip())
+            if job is None:
+                return {"ok": False, "error": "采集文件里没有这条岗位", "sample": False}
+            draft = draft_for_job(job, load_ai_config(), load_email_config())
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc), "sample": False}
+        return {
+            "ok": bool(draft.get("ok")),
+            "draft": draft,
+            "warnings": draft.get("warnings") or [],
+            "sample": False,
+        }
 
     resume, cfg = _preview_email_inputs()
     draft = build_draft(_SAMPLE_EMAIL_NOTE, resume, cfg)
@@ -1338,6 +1361,223 @@ def api_email_preview():
     result["sample"] = True
     result["send_available"] = False
     return result
+
+
+# ── 邮件发送（P5：预览真实草稿 / 后台批量发送 / 进度事件）─────────────────
+#
+# 批量发送必须放在后台线程：``min_interval`` 默认 60 秒，10 封信要 10 分钟，
+# 一个 HTTP 请求撑不了那么久。线程在两次真实发送之间 sleep，让 guard 的
+# ``too_soon`` 规则不会把后面的信全拒掉；单封失败只记一条结果，不拖垮整批。
+
+_email_sends: dict[str, dict] = {}
+_latest_email_send_id: str | None = None
+_email_events: "queue.Queue[dict]" = queue.Queue()
+
+
+class EmailSendBody(BaseModel):
+    file: str = ""
+    platform: str = ""
+    job_ids: list[str] = []
+    dry_run: bool = False
+
+
+def _email_output_dir(platform: str) -> str:
+    cfg = get_config("chrome", platform=platform or None)
+    return cfg.get("output_dir", "")
+
+
+def _email_jobs_path(file_name: str, platform: str) -> str:
+    """采集文件路径；``ai_plan_*`` 会映射回同批的 ``jobs_*``。
+
+    复核页拿到的是 AI 计划文件名，但岗位原始数据在采集文件里。
+    """
+    out = _email_output_dir(platform)
+    name = os.path.basename(str(file_name or "").strip())
+    if name.startswith("ai_plan_"):
+        name = "jobs_" + name[len("ai_plan_"):]
+    if not name:
+        files = sorted(glob.glob(os.path.join(out, "jobs_*.json")), reverse=True)
+        if not files:
+            raise ValueError("还没有采集数据")
+        name = os.path.basename(files[0])
+    path = os.path.join(out, name)
+    if not os.path.exists(path):
+        raise ValueError(f"采集文件不存在: {name}")
+    return path
+
+
+def _load_email_jobs(file_name: str, platform: str) -> list[dict]:
+    path = _email_jobs_path(file_name, platform)
+    with open(path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    return [item for item in data if isinstance(item, dict)] if isinstance(data, list) else []
+
+
+def _find_email_job(jobs: list[dict], job_id: str) -> dict | None:
+    """按 ``encrypt_job_id`` 找；兼容直接用数字 ``job_id`` 的采集数据。"""
+    for job in jobs:
+        if str(job.get("encrypt_job_id") or "") == job_id:
+            return job
+        if str(job.get("job_id") or "") == job_id:
+            return job
+    return None
+
+
+def _drain_email_events() -> list[dict]:
+    """取走队列里所有待转发的邮件事件。"""
+    events: list[dict] = []
+    while True:
+        try:
+            events.append(_email_events.get_nowait())
+        except queue.Empty:
+            return events
+
+
+def _email_send_state(task_id: str | None = None) -> dict | None:
+    return _email_sends.get(task_id or _latest_email_send_id or "")
+
+
+def _run_email_batch(state: dict, items: list, ai_cfg: dict, email_cfg: dict) -> None:
+    """后台批量发送。每个 item 是 (job_id, job)。"""
+    try:
+        gap = int(email_cfg.get("min_interval") or 0)
+    except (TypeError, ValueError):
+        gap = 0
+    gap = max(gap, 0)
+
+    sent_attempts = 0
+    try:
+        for idx, (jid, job) in enumerate(items, 1):
+            try:
+                draft = draft_for_job(job, ai_cfg, email_cfg)
+                if not draft.get("ok"):
+                    result = {"job_id": jid, "ok": False, "reason": "draft_invalid"}
+                else:
+                    gate = check_send(draft, load_history(), email_cfg, datetime.now())
+                    if not gate.get("ok"):
+                        result = {"job_id": jid, "ok": False, "reason": gate.get("reason")}
+                    elif state["dry_run"]:
+                        # 试运行只过闸门，不发信、不记记录、不 sleep
+                        result = {"job_id": jid, "ok": True, "reason": "ok"}
+                    else:
+                        if sent_attempts and gap > 0:
+                            # 间隔按「两次真实发送之间」算，不是按条数
+                            time.sleep(gap + 0.5)
+                        sent_attempts += 1
+                        out = send_mail(draft, email_cfg)
+                        # 失败也记：闸门靠历史判断重复投递与当天限额
+                        record_sent(draft, out)
+                        result = {
+                            "job_id": jid,
+                            "ok": bool(out.get("ok")),
+                            "reason": str(out.get("reason") or ("ok" if out.get("ok") else "failed")),
+                        }
+            except Exception as exc:  # noqa: BLE001 - 一封出错不能拖垮整批
+                result = {"job_id": jid, "ok": False, "reason": "internal_error"}
+                tracer.entry("app.py:_run_email_batch", "单封邮件处理失败",
+                             {"job_id": jid, "error": str(exc)}, scope="error")
+
+            state["done"] += 1
+            if result["ok"] and not state["dry_run"]:
+                state["sent"] += 1
+            elif not result["ok"]:
+                state["failed"] += 1
+            state["results"].append(result)
+            _email_events.put({
+                "type": "email-send",
+                "task_id": state["task_id"],
+                "index": idx,
+                "total": state["total"],
+                "job_id": jid,
+                "ok": result["ok"],
+                "reason": result["reason"],
+            })
+    finally:
+        state["running"] = False
+        state["finished"] = True
+
+
+@app.post("/api/email/send")
+def api_email_send(body: EmailSendBody):
+    """批量发送：起后台线程逐封过闸门并发送，立即返回 task_id。"""
+    global _latest_email_send_id
+
+    platform = (body.platform or "").strip() or DEFAULT_PLATFORM
+    if any(state.get("running") for state in _email_sends.values()):
+        return {"ok": False, "error": "已有批量发送在运行"}
+    if not body.job_ids:
+        return {"ok": False, "error": "没有选择岗位"}
+    try:
+        jobs = _load_email_jobs(body.file, platform)
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
+
+    queued: list[tuple[str, dict]] = []
+    skipped: list[dict] = []
+    for jid in body.job_ids:
+        job = _find_email_job(jobs, jid)
+        if job is None:
+            skipped.append({"job_id": jid, "reason": "job_not_found"})
+            continue
+        contacts = job.get("contacts")
+        contacts = contacts if isinstance(contacts, dict) else {}
+        if not str(contacts.get("email") or "").strip():
+            skipped.append({"job_id": jid, "reason": "no_recipient"})
+            continue
+        queued.append((jid, job))
+
+    if not queued:
+        return {"ok": False, "error": "没有可发送的岗位", "skipped": skipped}
+
+    task_id = f"e{uuid.uuid4().hex[:8]}"
+    state = {
+        "task_id": task_id,
+        "running": True,
+        "dry_run": body.dry_run,
+        "total": len(queued),
+        "done": 0,
+        "sent": 0,
+        "failed": 0,
+        "results": [],
+        "error": "",
+        "finished": False,
+        "thread": None,
+    }
+    _email_sends[task_id] = state
+    _latest_email_send_id = task_id
+
+    # 配置只读一次：批量过程中用户改配置不应该影响正在跑的这批
+    ai_cfg = load_ai_config()
+    email_cfg = load_email_config()
+
+    thread = threading.Thread(
+        target=_run_email_batch,
+        args=(state, queued, ai_cfg, email_cfg),
+        name=f"email_send:{task_id}",
+        daemon=True,
+    )
+    state["thread"] = thread
+    thread.start()
+    return {"ok": True, "task_id": task_id, "queued": len(queued), "skipped": skipped}
+
+
+@app.get("/api/email/status")
+def api_email_status(task_id: str | None = None):
+    """批量发送进度。不返回线程对象。"""
+    state = _email_send_state(task_id)
+    if not state:
+        return {"running": False, "total": 0, "done": 0, "sent": 0, "failed": 0,
+                "results": [], "dry_run": False}
+    return {
+        "running": state["running"],
+        "total": state["total"],
+        "done": state["done"],
+        "sent": state["sent"],
+        "failed": state["failed"],
+        "results": state["results"],
+        "dry_run": state["dry_run"],
+    }
+
 
 
 # ── 投递统计 ────────────────────────────────────────────────────────────

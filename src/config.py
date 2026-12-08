@@ -586,6 +586,8 @@ def load_email_config() -> dict:
     ``config.yaml`` 的 ``email.sender_name``；``github`` 永远只从 ``email``
     段读。``daily_limit`` / ``min_interval`` 也永远只从 ``email`` 段读，
     非法值回落默认值（默认值在 :mod:`src.email.guard`，单一来源）。
+    ``mailbox_url`` 由选中层的 ``user`` 域名推出（qq / 163 / 126 / gmail），
+    前端发完信跳过去；不认识的域名给空串。
 
     返回值里的 ``source`` 说明这次用的是哪一层（``env`` / ``secrets`` /
     ``file`` / ``none``）。密码只出现在返回值里，**不打印、不进 tracer**。
@@ -611,8 +613,31 @@ def load_email_config() -> dict:
         "github": str(raw.get("github") or "").strip(),
         "daily_limit": _email_int(raw.get("daily_limit"), DEFAULT_DAILY_LIMIT),
         "min_interval": _email_int(raw.get("min_interval"), DEFAULT_MIN_INTERVAL),
+        "mailbox_url": _mailbox_url(layer["user"]),
         "source": source,
     }
+
+
+# 常见邮箱服务商的网页版地址。前端发完信后跳到那里，用户不用自己找入口。
+_MAILBOX_URLS = {
+    "qq.com": "https://mail.qq.com/",
+    "163.com": "https://mail.163.com/",
+    "126.com": "https://mail.126.com/",
+    "gmail.com": "https://mail.google.com/",
+}
+
+
+def _mailbox_url(user: str) -> str:
+    """按发件邮箱域名给出网页版地址；不认识的域名返回空串。
+
+    只做精确域名匹配：``mail.qq.com`` 这类子域、企业邮箱都不猜，
+    前端拿空串就不显示「去邮箱查看」入口，比跳到错的地址好。
+    """
+    address = str(user or "").strip().lower()
+    if "@" not in address:
+        return ""
+    domain = address.rsplit("@", 1)[-1].strip()
+    return _MAILBOX_URLS.get(domain, "")
 
 
 # ── SMTP 凭据三层解析（与 AI 凭据同一套形状） ────────────────────────────────

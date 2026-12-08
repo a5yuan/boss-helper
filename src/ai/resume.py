@@ -104,14 +104,30 @@ class ResumeLibrary:
                 score += 1
         return score
 
-    def pick(self, job: dict) -> tuple:
-        """返回 (label, 简历正文)。"""
+    def pick_entry(self, job: dict) -> dict:
+        """按关键词打分挑一份简历，返回条目本身（不读文件）。
+
+        邮件发送只需要 ``path``（换成同名 PDF 当附件），不需要正文，
+        所以拆出这一步，避免为了选路径而读整份简历。
+        """
+        job = job if isinstance(job, dict) else {}
         title = job.get("title") or ""
         skills = "、".join(job.get("skills") or [])
         jd = job.get("jd") or ""
-        best_label, best_score = self.default_label, 0
+        best_entry, best_score = None, 0
         for entry in self.entries:
             s = self._score(entry.get("keywords") or [], title, skills, jd)
             if s > best_score:
-                best_label, best_score = entry["label"], s
-        return best_label, self.load(best_label)
+                best_entry, best_score = entry, s
+        if best_entry is None:
+            # 平局或零命中走默认简历；默认标签失效时 __init__ 已回落到第一条
+            best_entry = next(
+                (e for e in self.entries if e["label"] == self.default_label),
+                self.entries[0],
+            )
+        return best_entry
+
+    def pick(self, job: dict) -> tuple:
+        """返回 (label, 简历正文)。"""
+        entry = self.pick_entry(job)
+        return entry["label"], self.load(entry["label"])

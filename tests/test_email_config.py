@@ -134,5 +134,45 @@ class TestDefaultsAndInvalid(unittest.TestCase):
             self.assertIn(key, cfg)
 
 
+class TestMailboxUrl(unittest.TestCase):
+    """mailbox_url 由选中层的 user 域名推出，前端发完信跳过去。"""
+
+    def test_qq(self):
+        cfg = _load(raw=dict(_FILE_EMAIL, user="me@qq.com"))
+        self.assertEqual(cfg["mailbox_url"], "https://mail.qq.com/")
+
+    def test_163(self):
+        cfg = _load(raw=dict(_FILE_EMAIL, user="me@163.com"))
+        self.assertEqual(cfg["mailbox_url"], "https://mail.163.com/")
+
+    def test_126(self):
+        cfg = _load(raw=dict(_FILE_EMAIL, user="me@126.com"))
+        self.assertEqual(cfg["mailbox_url"], "https://mail.126.com/")
+
+    def test_gmail(self):
+        cfg = _load(raw=dict(_FILE_EMAIL, user="me@gmail.com"))
+        self.assertEqual(cfg["mailbox_url"], "https://mail.google.com/")
+
+    def test_unknown_domain_is_empty(self):
+        cfg = _load(raw=dict(_FILE_EMAIL, user="me@company.example"))
+        self.assertEqual(cfg["mailbox_url"], "")
+
+    def test_empty_user_is_empty(self):
+        cfg = _load(raw={"sender_name": "只有署名"})
+        self.assertEqual(cfg["user"], "")
+        self.assertEqual(cfg["mailbox_url"], "")
+
+    def test_domain_is_case_insensitive(self):
+        cfg = _load(raw=dict(_FILE_EMAIL, user="Me@QQ.COM"))
+        self.assertEqual(cfg["mailbox_url"], "https://mail.qq.com/")
+
+    def test_uses_selected_layer_user(self):
+        """环境变量层胜出时，看的是它的 user，不是文件层的。"""
+        cfg = _load(raw=dict(_FILE_EMAIL, user="file@qq.com"),
+                    env={"BOSS_SMTP_USER": "env@163.com"})
+        self.assertEqual(cfg["source"], "env")
+        self.assertEqual(cfg["mailbox_url"], "https://mail.163.com/")
+
+
 if __name__ == "__main__":
     unittest.main()
