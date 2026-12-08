@@ -29,8 +29,10 @@ class FakeXhsPage:
     """只实现页面门面的假页面：按注入脚本里的 marker 分派。"""
 
     def __init__(self, cards=None, url=XHS_SEARCH, detail=None,
-                 login_container=False, click_lands=True):
-        self.cards = cards if cards is not None else []
+                 login_container=False, click_lands=True, list_error="", cards_override=None):
+        self.cards = cards_override if cards_override is not None else (
+            cards if cards is not None else [])
+        self.list_error = list_error
         self.url = url
         self.detail = detail if detail is not None else {
             "ok": True, "text": "", "app_wall": False, "title": "", "url": url,
@@ -42,11 +44,12 @@ class FakeXhsPage:
         self.brought_to_front = 0
         self._pending_id = ""
 
-    # ── 页面门面 ────────────────────────────────────────────────────
-
     def evaluate(self, expression, await_promise=False, timeout=30):
         self.evaluate_calls.append(expression)
         if "xhs:list" in expression:
+            if self.list_error:
+                return json.dumps({"ok": False, "items": [], "total": 0,
+                                   "reason": self.list_error})
             items = [
                 {
                     "href": card.get("href", ""),
@@ -234,6 +237,22 @@ class TestXhsList(unittest.TestCase):
         self.assertEqual(result["jobs"], [])
         self.assertIn("evaluate_failed", result["reason"])
 
+    def test_list_jobs_probe_failure_is_not_reported_as_empty_list(self):
+        page = FakeXhsPage(list_error="selector broke")
+        result = XhsAdapter(page).list_jobs()
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["jobs"], [])
+        self.assertEqual(result["reason"], "list_probe_failed:selector broke")
+
+    def test_list_jobs_trims_layout_whitespace(self):
+        page = FakeXhsPage(cards_override=[{
+            "href": "/explore/n1", "title": "  AI 招聘\n", "author": " 小明 ",
+            "text": "", "index": 0,
+        }])
+        job = XhsAdapter(page).list_jobs()["jobs"][0]
+        self.assertEqual(job["title"], "AI 招聘")
+        self.assertEqual(job["company"], "小明")
+
 
 class TestXhsClick(unittest.TestCase):
     def test_click_card_uses_native_mouse_events_not_js_click(self):
@@ -252,7 +271,6 @@ class TestXhsClick(unittest.TestCase):
                             for c in page.cdp_calls))
         self.assertEqual(page.brought_to_front, 1)
         self.assertFalse(any(".click()" in expr for expr in page.evaluate_calls))
-        # 点击确实让 URL 带上了 note id 与 xsec_token
         self.assertIn("/explore/abc123", page.url)
         self.assertIn("xsec_token", page.url)
 
@@ -272,7 +290,6 @@ class TestXhsClick(unittest.TestCase):
 
         self.assertFalse(result["ok"])
         self.assertEqual(result["reason"], "click_not_effective")
-        # 第一次点 + 重试一次，共 6 个 CDP 事件
         self.assertEqual(len(page.cdp_calls), 6)
 
 

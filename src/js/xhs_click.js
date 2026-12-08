@@ -10,7 +10,8 @@
     const index = cards.findIndex(card => {
       const link = card.querySelectorAll('a[href*="/explore/"]')[0];
       const href = link ? (link.getAttribute('href') || '') : '';
-      return href.includes('/explore/' + id);
+      const match = /\/explore\/([^/?#]+)/.exec(href);
+      return !!match && match[1] === id;
     });
     if (index < 0) {
       return JSON.stringify({ ok: false, index: -1, total: cards.length, reason: 'card_not_found' });

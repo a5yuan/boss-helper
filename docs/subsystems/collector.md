@@ -120,6 +120,7 @@ src.collector → server.tracer（仅函数内延迟 import）
 - **note id 兼作 encrypt_job_id**：小红书没有 BOSS 那种会话内 `securityId` 与持久化 id 的分层，note id 页面内稳定，`security_id` 与 `encrypt_job_id` 都填它，`/api/focus` 靠它走 click 分支。
 - **薪资固定「面议」**：笔记没有薪资字段；但 `collector.py` 的熔断分支把空薪资 / `****` 当成登录失效并停止采集。引擎不改，也不编造数字，所以列表卡片与详情统一用 `"面议"` 表示未标注。
 - **在线状态不支持**：`probe_online` 恒返回 `{"ok": false, "reason": "unsupported: note_has_no_online_state"}`，引擎按 unknown 放行。
+- **未验证：详情浮层与连续采集**：侦察只覆盖单篇笔记的打开与读取，没有记录读完一篇后如何关闭浮层。适配器当前不主动关闭；如果真机连采时第二张卡片因浮层遮挡返回 `click_not_effective`，需要在 `read_detail` 后补一次关闭动作。首轮真机验证时确认。
 
 ## 测试方式
 

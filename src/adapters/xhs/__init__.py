@@ -83,8 +83,6 @@ class XhsAdapter:
         self._titles: dict[str, str] = {}
         self._authors: dict[str, str] = {}
 
-    # ── 选页与站点入口 ────────────────────────────────────────────────
-
     def owns_url(self, url: str) -> bool:
         return "xiaohongshu.com" in (url or "")
 
@@ -119,7 +117,6 @@ class XhsAdapter:
         return LOGIN_URL
 
     def reload(self) -> dict:
-        """强制刷新当前页，用于登录后重新探测。"""
         if self.page is None:
             return {"ok": False, "reason": "no_page"}
         try:
@@ -129,8 +126,6 @@ class XhsAdapter:
             raise
         except Exception as exc:
             return {"ok": False, "reason": f"{type(exc).__name__}: {exc}"}
-
-    # ── 滚动 ──────────────────────────────────────────────────────────
 
     def _scroll(self, mode: str) -> dict:
         if self.page is None:
@@ -145,25 +140,19 @@ class XhsAdapter:
             return {"ok": False, "reason": f"{type(exc).__name__}: {exc}"}
 
     def scroll_list(self) -> dict:
-        """窗口下滚，触发笔记卡片懒加载。"""
         return self._scroll("list")
 
     def scroll_detail(self) -> dict:
-        """滚动笔记正文所在的可滚动容器。"""
         return self._scroll("detail")
 
     def scroll_position(self) -> dict:
-        """当前窗口滚动位置，用于回跳检测；失败也返回合法字典。"""
         raw = self._scroll("position")
         try:
             return {"scrollTop": int(raw.get("scrollTop") or 0)}
         except (TypeError, ValueError):
             return {"scrollTop": 0}
 
-    # ── 登录态 ────────────────────────────────────────────────────────
-
     def probe_login(self) -> LoginProbe:
-        """返回 ``in / login / unknown`` 与判断依据。"""
         if self.page is None:
             return {"state": "unknown", "source": "no_page"}
         try:
@@ -176,11 +165,8 @@ class XhsAdapter:
         except StopError:
             raise
         except Exception as exc:  # noqa: BLE001
-            # 探针异常会被当成「状态未知」放行；只有留痕才能区分页面没信息和 JS 挂了。
             _dt("probe_login", "exception", {"exc_type": type(exc).__name__, "exc": str(exc)})
         return {"state": "unknown", "source": "exception"}
-
-    # ── 检索 ──────────────────────────────────────────────────────────
 
     def search_url(self, c: SearchCriteria) -> str:
         """小红书搜索页只认关键词与 type=51（笔记类型）。"""
@@ -188,11 +174,7 @@ class XhsAdapter:
         return f"{SEARCH_BASE}?keyword={quote(query)}&type=51"
 
     def matches_criteria(self, url: str, c: SearchCriteria) -> bool:
-        """host 属于小红书、路径是搜索页、keyword 与期望一致。
-
-        城市 / 薪资 / 工作性质 / 学历 / 经验在小红书笔记里都没有对应字段，
-        因此不参与比较。
-        """
+        """只比较搜索页的 keyword；城市 / 薪资 / 工作性质 / 学历 / 经验在笔记里没有对应字段。"""
         parsed = urlparse(url or "")
         if "xiaohongshu.com" not in (parsed.netloc or ""):
             return False
@@ -202,7 +184,6 @@ class XhsAdapter:
         return qs.get("keyword", [""])[0] == (c.get("query") or "")
 
     def wait_results(self, timeout: float = 14.0) -> Ready:
-        """轮询列表；超时后用 ``probe_login`` 区分 timeout / login。"""
         deadline = time.time() + timeout
         while time.time() < deadline:
             time.sleep(0.5)
@@ -213,19 +194,19 @@ class XhsAdapter:
         state = "timeout" if login.get("state") == "in" else "login"
         return {"ok": False, "state": state, "reason": "results_not_loaded"}
 
-    # ── 列表与详情 ────────────────────────────────────────────────────
-
     def list_jobs(self) -> ListResult:
-        """扫描 ``section.note-item``，把笔记映射成 JobCard。
-
-        note id 在 Python 侧解析，缺 href 的卡片直接跳过。
-        """
         if self.page is None:
             return {"ok": False, "jobs": [], "reason": "no_page"}
         try:
             raw = _json_value(self.page.get_value(self.page.evaluate(load_js("xhs_list.js"))), {})
             if not isinstance(raw, dict):
                 raise TypeError(f"unexpected list type: {type(raw).__name__}")
+            if raw.get("ok") is False:
+                # 探针自己捕获了页面异常。不能当成「没有卡片」交给引擎去滚动，
+                # 否则页面结构变化会表现为「列表加载慢」，没人知道探针挂了。
+                reason = str(raw.get("reason") or "list_probe_failed")
+                _dt("list_jobs", "probe_failed", {"reason": reason})
+                return {"ok": False, "jobs": [], "reason": f"list_probe_failed:{reason}"}
             items = raw.get("items")
             if not isinstance(items, list):
                 raise TypeError(f"unexpected items type: {type(items).__name__}")
@@ -257,11 +238,10 @@ class XhsAdapter:
         note_id = self._note_id(href)
         if not note_id:
             return None
-        author = str(item.get("author") or "")
+        author = str(item.get("author") or "").strip()
         return {
             "job_id": note_id,
-            "title": str(item.get("title") or ""),
-            # 笔记没有薪资字段；空串会触发采集器熔断，用「面议」表示未标注。
+            "title": str(item.get("title") or "").strip(),
             "salary": NOTE_SALARY,
             "area": "",
             # 小红书没有公司字段，先用作者昵称占位。
@@ -286,35 +266,40 @@ class XhsAdapter:
             return {"ok": False, "index": -1, "total": 0, "reason": "no_page"}
         note_id = str(job_id or "")
         try:
-            js = load_js("xhs_click.js", {"__NOTE_ID__": json.dumps(note_id, ensure_ascii=False)})
-            info = _json_value(self.page.get_value(self.page.evaluate(js)), {})
-            if not isinstance(info, dict):
-                info = {}
-            index = info.get("index", -1)
-            total = info.get("total", 0)
-            total = total if isinstance(total, int) else 0
-            if not info.get("ok"):
-                reason = str(info.get("reason") or "not_found")
-                _dt("click_card", "not_found", {"note_id": note_id[:32], "total": total})
-                return {"ok": False, "index": -1, "total": total, "reason": reason}
-            x, y = info.get("x"), info.get("y")
-            if not isinstance(x, int) or not isinstance(y, int):
-                return {"ok": False, "index": index if isinstance(index, int) else -1,
-                        "total": total, "reason": "bad_rect"}
-
+            last = {"index": -1, "total": 0}
             for attempt in range(2):
+                # 每次点击前重新定位：第一次点击可能让页面滚动或重排，
+                # 复用旧坐标会让补点落到别处。
+                info = self._locate_card(note_id)
+                index = info.get("index", -1)
+                total = info.get("total", 0)
+                total = total if isinstance(total, int) else 0
+                last = {"index": index if isinstance(index, int) else -1, "total": total}
+                if not info.get("ok"):
+                    reason = str(info.get("reason") or "not_found")
+                    _dt("click_card", "not_found", {"note_id": note_id[:32], "total": total})
+                    return {"ok": False, "index": -1, "total": total, "reason": reason}
+                x, y = info.get("x"), info.get("y")
+                if not isinstance(x, int) or not isinstance(y, int):
+                    return {"ok": False, "index": last["index"], "total": total,
+                            "reason": "bad_rect"}
+
                 self._native_click(x, y)
                 if self._wait_click_landed(note_id):
-                    return {"ok": True, "index": index, "total": total, "reason": ""}
+                    return {"ok": True, "index": last["index"], "total": total, "reason": ""}
                 _dt("click_card", "click_miss", {"note_id": note_id[:32], "attempt": attempt + 1})
-            return {"ok": False, "index": index if isinstance(index, int) else -1,
-                    "total": total, "reason": "click_not_effective"}
+            return {"ok": False, **last, "reason": "click_not_effective"}
         except StopError:
             raise
         except Exception as exc:
             _dt("click_card", "exception", {"exc_type": type(exc).__name__, "exc": str(exc)})
             return {"ok": False, "index": -1, "total": 0,
                     "reason": f"evaluate_failed:{type(exc).__name__}"}
+
+    def _locate_card(self, note_id: str) -> dict:
+        js = load_js("xhs_click.js", {"__NOTE_ID__": json.dumps(note_id, ensure_ascii=False)})
+        info = _json_value(self.page.get_value(self.page.evaluate(js)), {})
+        return info if isinstance(info, dict) else {}
 
     def _native_click(self, x: int, y: int) -> None:
         """切前台 + 设备级鼠标事件；坐标点击会抢窗口焦点，必须持锁串行。"""
@@ -325,7 +310,6 @@ class XhsAdapter:
                 time.sleep(self._click_settle)
 
     def _wait_click_landed(self, note_id: str, timeout: float = 1.0) -> bool:
-        """轮询 location.href，确认详情浮层已经带上 note id。只读本地 URL。"""
         deadline = time.time() + timeout
         while True:
             try:
@@ -385,7 +369,6 @@ class XhsAdapter:
             # note id 在页面内稳定，兼作持久化主键与复核页定位键。
             "encrypt_job_id": note_id,
             "title": title,
-            # 笔记没有薪资字段；空串会触发采集器熔断，用「面议」表示未标注。
             "salary": NOTE_SALARY,
             "location": "",
             "area": "",
@@ -408,8 +391,6 @@ class XhsAdapter:
             "note_url": str(info.get("url") or ""),
             "platform": self.site,
         }
-
-    # ── 投递侧：全部交给独立邮件模块（ADR-0009）──────────────────────
 
     def open_chat(self, job_id: str) -> dict:
         return _unsupported()

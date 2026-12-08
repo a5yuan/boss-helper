@@ -36,6 +36,17 @@ test('href 带 query 时仍能匹配 note id', () => {
   assert.equal(result.index, 0);
 });
 
+test('精确匹配：href 里的 note id 更长时不能点错卡片', () => {
+  const document = makeDocument([
+    card('/explore/abc1234', { width: 40, height: 20 }),
+    card('/explore/def456', { width: 40, height: 20 }),
+  ]);
+
+  const result = runProbe(PROBE, { document, subs: subs('abc123') });
+
+  assert.deepEqual(result, { ok: false, index: -1, total: 2, reason: 'card_not_found' });
+});
+
 test('缺卡片：找不到 note id 时返回 ok:false / card_not_found', () => {
   const document = makeDocument([card('/explore/abc123')]);
 
