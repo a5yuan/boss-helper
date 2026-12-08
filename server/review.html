@@ -89,6 +89,12 @@
   .email-row .k{font-size:12px;color:var(--dim);letter-spacing:.5px;margin-bottom:4px}
   .email-row .v{white-space:pre-wrap;word-break:break-word}
   .email-modal-foot{display:flex;align-items:center;gap:12px;padding:12px 16px;border-top:1px solid var(--line)}
+  .email-result{padding:0 16px}
+  .email-result:empty{display:none}
+  .email-result>div{padding:8px 0;font-size:13px}
+  .email-result-ok{color:var(--ok)}
+  .email-result-bad{color:var(--bad)}
+  .email-result a{display:inline-block;margin:2px 0 10px}
 </style>
 </head>
 <body>
@@ -124,13 +130,14 @@
 <div class="email-overlay" id="email-overlay" hidden>
   <div class="email-modal" role="dialog" aria-modal="true" aria-labelledby="email-modal-title">
     <div class="email-modal-head">
-      <h3 id="email-modal-title">邮件草稿预览 <span class="email-badge">示例数据</span></h3>
+      <h3 id="email-modal-title">邮件草稿预览 <span class="email-badge" id="email-sample">示例数据</span></h3>
       <button class="ai-btn" id="email-close" title="关闭预览">关闭</button>
     </div>
     <div class="email-modal-body" id="email-body"><div class="empty">加载中…</div></div>
+    <div class="email-result" id="email-result"></div>
     <div class="email-modal-foot">
-      <button class="ai-btn" id="email-send" disabled title="P4 才实现 SMTP 发送">发送（P4 才实现 SMTP 发送）</button>
-      <span class="hint">尚未实现发送：P3 只生成草稿并预览。</span>
+      <button class="ai-btn" id="email-send" disabled title="P4 已实现 SMTP 发送，发送前会确认收件人、主题和附件">发送这封</button>
+      <span class="hint" id="email-send-hint">发送前会先确认收件人、主题和附件。</span>
     </div>
   </div>
 </div>
@@ -498,10 +505,86 @@ function pollFill() {
   }, 1500);
 }
 
-/** 邮件预览：只读示例草稿。发送在 P4，这里没有任何发送代码。 */
+/** 邮件预览与发送。预览按当前岗位拉草稿，发送必须人工确认。 */
+const email = { draft: null, busy: false };
+
+// 闸门拒绝码 → 中文说明：后端回的是 reason 标识符，不能直接甩给用户
+const EMAIL_REASONS = {
+  no_recipient: '这篇笔记没有邮箱',
+  duplicate_recipient: '这个邮箱已经发过了',
+  duplicate_domain_today: '今天已经给这家公司发过一封',
+  recipient_hard_failed: '这个邮箱之前被拒收过',
+  daily_limit: '今天的发送上限已用完',
+  too_soon: '离上一封太近，稍后再试',
+  ok: '已发送',
+};
+
+function reasonText(reason) {
+  if (!reason) return '发送失败';
+  return EMAIL_REASONS[reason] || '发送失败（' + reason + '）';
+}
+
+function currentJob() { return state.list[state.idx] || null; }
+
+/** 小红书笔记的联系邮箱放在 contacts 里，email 优先，emails 兜底。 */
+function emailOf(job) {
+  const c = (job && job.contacts) || {};
+  if (c.email) return c.email;
+  return (c.emails || [])[0] || '';
+}
+
+const MAILBOX_URL = 'https://mail.qq.com/';
+
+/** 发送按钮的三态：无邮箱禁用、发送中禁用、其余可点。 */
+function setSendState() {
+  const btn = $('#email-send');
+  const hint = $('#email-send-hint');
+  const job = currentJob();
+  if (email.busy) {
+    btn.disabled = true;
+    btn.textContent = '发送中…';
+    hint.textContent = '正在发送，先别关页面。';
+    return;
+  }
+  btn.textContent = '发送这封';
+  if (!job) { btn.disabled = true; hint.textContent = '先选一个岗位。'; return; }
+  if (!emailOf(job)) {
+    btn.disabled = true;
+    btn.textContent = '这篇笔记没有邮箱';
+    hint.textContent = '这篇笔记没有邮箱';
+    return;
+  }
+  if (email.draft && email.draft.ok === false) {
+    btn.disabled = true;
+    hint.textContent = '草稿生成失败：' + (email.draft.error || '未知原因');
+    return;
+  }
+  btn.disabled = false;
+  hint.textContent = '发送前会先确认收件人、主题和附件。';
+}
+
+function setEmailResult(html) { $('#email-result').innerHTML = html; }
+
+/** fetch 抛出的 body 是原始文本，这里取出人话再展示。 */
+function errText(e) {
+  const raw = String((e && e.message) || '未知错误');
+  try {
+    const body = JSON.parse(raw);
+    if (body && body.detail) return String(body.detail);
+  } catch (_) { /* 不是 JSON 就用原文 */ }
+  return raw;
+}
+
+function mailboxLink(sent) {
+  return `<a class="ai-btn" href="${MAILBOX_URL}" target="_blank" rel="noopener">打开邮箱查看（${sent} 封已发）</a>`;
+}
+
 function openEmailPreview() {
   $('#email-overlay').hidden = false;
   $('#email-body').innerHTML = '<div class="empty">加载中…</div>';
+  setEmailResult('');
+  email.draft = null;
+  setSendState();
   loadEmailPreview();
 }
 
@@ -510,27 +593,118 @@ function closeEmailPreview() {
 }
 
 async function loadEmailPreview() {
+  const job = currentJob();
+  const params = new URLSearchParams();
+  if (state.file) params.set('file', state.file);
+  if (job && keyOf(job)) params.set('job_id', keyOf(job));
+  params.set('platform', 'xhs');
   try {
-    const r = await api('/api/email/preview');
-    if (!r.ok) throw new Error(r.error || '生成草稿失败');
-    const links = r.links || {};
-    const attachments = (r.attachments || []).map(a => a.split(/[\\/]/).pop()).join('、') || '无';
-    const warnings = (r.warnings || []).length
-      ? `<div class="email-row"><div class="k">提示</div><div class="v">${r.warnings.map(w => '· ' + esc(w)).join('<br>')}</div></div>`
+    const r = await api('/api/email/preview?' + params.toString());
+    // 接口同时兼容 {draft:{...}} 与平铺的旧形状
+    const d = r.draft || r;
+    email.draft = d;
+    $('#email-sample').hidden = !r.sample;
+    if (d.ok === false) {
+      $('#email-body').innerHTML =
+        '<div class="email-row"><div class="k">无法生成草稿</div><div class="v" style="color:var(--bad)">' + esc(d.error || '未知原因') + '</div></div>';
+      setSendState();
+      return;
+    }
+    const links = d.links || {};
+    const attachments = (d.attachments || []).map(a => String(a).split(/[\\/]/).pop()).join('、') || '无';
+    const to = emailOf(job) || d.to || '无';
+    // 当前笔记没邮箱时不把示例收件人顶上，否则用户会以为真能发
+    const toText = emailOf(job) ? esc(to) : `<span style="color:var(--bad)">无（这篇笔记没有邮箱）</span>`;
+    const warnings = (d.warnings || []).length
+      ? `<div class="email-row"><div class="k">提示</div><div class="v">${d.warnings.map(w => '· ' + esc(w)).join('<br>')}</div></div>`
       : '';
     $('#email-body').innerHTML = `
-      <div class="hint" style="margin-bottom:12px">示例数据 · 尚未实现发送（P4 才实现 SMTP 发送）</div>
-      <div class="email-row"><div class="k">收件人</div><div class="v">${esc(r.to || '无')}</div></div>
-      <div class="email-row"><div class="k">主题</div><div class="v">${esc(r.subject || '')}</div></div>
-      <div class="email-row"><div class="k">正文</div><div class="v">${esc(r.body || '')}</div></div>
+      <div class="email-row"><div class="k">收件人</div><div class="v">${toText}</div></div>
+      <div class="email-row"><div class="k">主题</div><div class="v">${esc(d.subject || '')}</div></div>
+      <div class="email-row"><div class="k">正文</div><div class="v">${esc(d.body || '')}</div></div>
       <div class="email-row"><div class="k">附件</div><div class="v">${esc(attachments)}</div></div>
       <div class="email-row"><div class="k">链接</div><div class="v">GitHub：${esc(links.github || '无')}<br>作品演示：${esc(links.video || '无')}</div></div>
       ${warnings}
     `;
+    setSendState();
   } catch (e) {
-    $('#email-body').innerHTML = '<div class="email-row"><div class="k">错误</div><div class="v" style="color:var(--bad)">' + esc(e.message) + '</div></div>';
+    email.draft = null;
+    const msg = /40[45]/.test(e.message) ? '服务端未实现预览接口（' + e.message + '）' : errText(e);
+    $('#email-body').innerHTML = '<div class="email-row"><div class="k">错误</div><div class="v" style="color:var(--bad)">' + esc(msg) + '</div></div>';
+    setSendState();
   }
 }
+
+/** 确认框把收件人、主题、附件名摆出来，避免发错。 */
+function confirmSend(job) {
+  const d = email.draft || {};
+  const attachments = (d.attachments || []).map(a => String(a).split(/[\\/]/).pop()).join('、') || '无';
+  return confirm(
+    `确认发送这封邮件？\n\n收件人：${emailOf(job)}\n主题：${d.subject || ''}\n附件：${attachments}\n\n邮件发出去不能撤回。`
+  );
+}
+
+async function sendEmail() {
+  if (email.busy) return;
+  const job = currentJob();
+  if (!job) { toast('先选一个岗位', 'err'); return; }
+  if (!emailOf(job)) { toast('这篇笔记没有邮箱', 'err'); return; }
+  if (!confirmSend(job)) return;
+
+  email.busy = true;
+  setEmailResult('');
+  setSendState();
+  try {
+    const r = await api('/api/email/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ file: state.file, platform: 'xhs', job_ids: [keyOf(job)] }),
+    });
+    if (!r.ok) { setEmailResult(`<div class="email-result-bad">发送失败：${esc(r.error || '未知错误')}</div>`); return; }
+    const skipped = r.skipped || [];
+    if (skipped.length) {
+      setEmailResult(skipped.map(s => `<div class="email-result-bad">✗ ${esc(reasonText(s.reason))}</div>`).join(''));
+      return;
+    }
+    if (!r.task_id) { setEmailResult('<div class="email-result-bad">发送失败：服务端没有返回任务号</div>'); return; }
+    await pollEmailTask(r.task_id);
+  } catch (e) {
+    const msg = /40[45]/.test(e.message) ? '服务端还没有发送接口（' + e.message + '）' : errText(e);
+    setEmailResult(`<div class="email-result-bad">发送失败：${esc(msg)}</div>`);
+  } finally {
+    email.busy = false;
+    setSendState();
+  }
+}
+
+async function pollEmailTask(taskId) {
+  const deadline = Date.now() + 5 * 60 * 1000;
+  while (Date.now() < deadline) {
+    let st;
+    try {
+      st = await api('/api/email/status?task_id=' + encodeURIComponent(taskId));
+    } catch (e) {
+      setEmailResult(`<div class="email-result-bad">查询发送状态失败：${esc(e.message)}</div>`);
+      return;
+    }
+    const total = st.total || 1;
+    const done = st.done || 0;
+    const rows = (st.results || []).map(x => x.ok
+      ? `<div class="email-result-ok">✓ 已发送</div>`
+      : `<div class="email-result-bad">✗ ${esc(reasonText(x.reason))}</div>`).join('');
+    if (st.running) {
+      setEmailResult(`<div>已发 ${done} / ${total}</div>${rows}`);
+      await new Promise(r => setTimeout(r, 1200));
+      continue;
+    }
+    const sent = st.sent || 0;
+    setEmailResult(`<div>已发 ${done} / ${total}</div>${rows}` + (sent > 0 ? mailboxLink(sent) : ''));
+    return;
+  }
+  setEmailResult('<div class="email-result-bad">等待超时，刷新页面查看发送结果</div>');
+}
+
+$('#email-send').onclick = sendEmail;
 
 async function boot() {
   try {
