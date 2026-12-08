@@ -109,5 +109,18 @@ class TestBuildDraft(unittest.TestCase):
                 self.assertNotIn("Traceback", draft["error"])
 
 
+class TestEmailPreviewEndpoint(unittest.TestCase):
+    def test_preview_returns_sample_draft(self):
+        """h. 只读预览接口返回示例草稿，并明确不提供发送。"""
+        from server import app as server_app
+
+        result = server_app.api_email_preview()
+        self.assertTrue(result["ok"], result.get("error"))
+        self.assertIs(result["sample"], True)
+        self.assertIs(result["send_available"], False)
+        self.assertTrue(result["subject"].strip())
+        self.assertTrue(result["body"].strip())
+
+
 if __name__ == "__main__":
     unittest.main()

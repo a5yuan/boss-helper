@@ -1265,6 +1265,42 @@ def api_review_page():
         return HTMLResponse(content="<h1>review.html not found</h1>", status_code=404)
 
 
+# ── 邮件草稿预览（P3：只生成 + 只读预览，发送在 P4） ─────────────────────
+
+# 示例数据只用于让复核页把字段都显示出来，不代表真实岗位。
+_SAMPLE_EMAIL_NOTE = {
+    "id": "sample-note-001",
+    "to": "hr@example.com",
+    "title": "AI 应用后端工程师（Agent / RAG）",
+    "company": "某 AI 创业公司",
+    "text": "我们在招聘 AI 应用后端工程师，主要负责 Agent 与 RAG 应用，"
+            "要求熟悉 Python、FastAPI，有向量检索和后端服务经验。",
+    "links": {
+        "github": "https://github.com/a5yuan",
+        "video": "https://example.com/video/demo-agent",
+    },
+    "attachments": [],
+    "meta": {"base": "上海", "source": "xhs"},
+}
+_SAMPLE_EMAIL_RESUME = "C:/Users/yuan/Documents/张三_简历.pdf"
+_SAMPLE_EMAIL_CFG = {"sender_name": "张三", "github": "https://github.com/a5yuan"}
+
+
+@app.get("/api/email/preview")
+def api_email_preview():
+    """邮件草稿只读预览。
+
+    P3 只生成和预览，SMTP 发送在 P4，这里不发任何邮件，也不读配置。
+    """
+    from src.email.compose import build_draft
+
+    draft = build_draft(_SAMPLE_EMAIL_NOTE, _SAMPLE_EMAIL_RESUME, _SAMPLE_EMAIL_CFG)
+    result = dict(draft)
+    result["sample"] = True
+    result["send_available"] = False
+    return result
+
+
 # ── 投递统计 ────────────────────────────────────────────────────────────
 
 @app.get("/api/stats")
