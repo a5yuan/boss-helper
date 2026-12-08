@@ -120,10 +120,22 @@ def platform_catalog() -> list[dict]:
     if DEFAULT_PLATFORM in names:
         names.remove(DEFAULT_PLATFORM)
         names.insert(0, DEFAULT_PLATFORM)
-    _platform_cache = [
-        {"name": name, "display_name": getattr(create_adapter(name), "display_name", "") or name}
-        for name in names
-    ]
+    # 默认值按语义取：supports_* 缺省为「支持」，requires_keyword_search 缺省为「不强制」。
+    # 两个方向不能共用一个默认值，否则 BOSS 会被误标成强制关键词。
+    defaults = {
+        "supports_city": True, "supports_salary": True, "supports_job_nature": True,
+        "supports_degree": True, "supports_experience": True,
+        "requires_keyword_search": False,
+    }
+    _platform_cache = []
+    for name in names:
+        adapter = create_adapter(name)
+        entry = {"name": name,
+                 "display_name": getattr(adapter, "display_name", "") or name}
+        # 能力声明随平台一起下发，前端据此决定显示哪些筛选框
+        for cap, fallback in defaults.items():
+            entry[cap] = bool(getattr(adapter, cap, fallback))
+        _platform_cache.append(entry)
     return _platform_cache
 
 
@@ -1433,7 +1445,8 @@ def _email_openings(file_name: str, platform: str) -> dict[str, str]:
     except (OSError, json.JSONDecodeError):
         tracer.entry("app.py:_email_openings", "计划文件读取失败", {"file": name}, scope="error")
         return {}
-    items = data.get("jobs") if isinstance(data, dict) else data
+    # 计划文件里叫 items（不是 jobs）；兼容两种写法，别只认一个
+    items = (data.get("items") or data.get("jobs")) if isinstance(data, dict) else data
     if not isinstance(items, list):
         return {}
     openings: dict[str, str] = {}

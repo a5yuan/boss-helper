@@ -74,6 +74,16 @@ class XhsAdapter:
     # 投递由独立邮件模块负责（ADR-0009），适配器不实现任何投递动作。
     delivery_mode = "unsupported"
 
+    # 小红书只认关键词：城市 / 薪资 / 工作性质 / 学历在笔记正文里没有结构化字段，
+    # 前端不该给用户展示这些框，否则填了也不生效，是骗人的。
+    supports_city = False
+    supports_salary = False
+    supports_job_nature = False
+    supports_degree = False
+    supports_experience = False
+    # 关键词搜索是唯一路线：关掉会清空 query 停在首页干等 2 分钟
+    requires_keyword_search = True
+
     def __init__(self, page: Page | None = None, click_timing: dict | None = None):
         self.page = page
         self._click_timing = dict(click_timing or {})

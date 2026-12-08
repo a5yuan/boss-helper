@@ -136,6 +136,16 @@ class PlatformAdapter(Protocol):
     site: str
     display_name: str   # 日志与提示里显示的平台名
 
+    # 检索条件能力：前端按它决定显示哪些筛选框，而不是假定每个平台都是 BOSS 那套。
+    # 小红书只有关键词搜索，城市 / 薪资 / 工作性质 / 学历在笔记里没有对应字段。
+    supports_city: bool = True
+    supports_salary: bool = True
+    supports_job_nature: bool = True
+    supports_degree: bool = True
+    supports_experience: bool = True
+    # 关键词搜索是否强制开启。小红书只有关键词路线，关掉会停在首页干等。
+    requires_keyword_search: bool = False
+
     # 投递能力声明。引擎按它分支，不按站点名分支：
     #   prefill_chat     打开聊天窗并填话术，不发送（BOSS）
     #   apply_then_chat  点投递（不可逆）→ 进聊天 → 发一条消息（智联）

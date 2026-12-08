@@ -51,6 +51,37 @@ class TestPlatformCatalog(unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertTrue(all({"name", "display_name"} <= set(p) for p in result["platforms"]))
 
+    def test_capability_flags_shipped_with_platforms(self):
+        """能力声明必须随平台下发，前端靠它决定显示哪些筛选框。"""
+        result = server_app.api_platforms()
+        caps = {"supports_city", "supports_salary", "supports_job_nature",
+                "supports_degree", "supports_experience", "requires_keyword_search"}
+        for p in result["platforms"]:
+            self.assertTrue(caps <= set(p), f"{p['name']} 缺能力字段")
+
+    def test_xhs_declares_no_structured_filters(self):
+        """小红书只有关键词检索：城市/薪资/工作性质/学历/经验都不该出现在界面上。"""
+        result = server_app.api_platforms()
+        xhs = next(p for p in result["platforms"] if p["name"] == "xhs")
+        self.assertFalse(xhs["supports_city"])
+        self.assertFalse(xhs["supports_salary"])
+        self.assertFalse(xhs["supports_job_nature"])
+        self.assertFalse(xhs["supports_degree"])
+        self.assertFalse(xhs["supports_experience"])
+        # 关掉关键词搜索会让它停在首页干等 2 分钟，必须强制开
+        self.assertTrue(xhs["requires_keyword_search"])
+
+    def test_boss_keeps_full_filters_and_optional_keyword(self):
+        """BOSS 有手动路线，关键词搜索不能被强制开，筛选项一个都不能少。"""
+        result = server_app.api_platforms()
+        boss = next(p for p in result["platforms"] if p["name"] == "boss")
+        self.assertTrue(boss["supports_city"])
+        self.assertTrue(boss["supports_salary"])
+        self.assertTrue(boss["supports_job_nature"])
+        self.assertTrue(boss["supports_degree"])
+        self.assertTrue(boss["supports_experience"])
+        self.assertFalse(boss["requires_keyword_search"])
+
 
 class TestResultsByPlatform(unittest.TestCase):
     def test_platform_picks_that_platform_output_dir(self):

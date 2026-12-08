@@ -17,6 +17,12 @@ import AiConfigBar from "@/components/AiConfigBar.vue";
 import ConfigErrorBar from "@/components/ConfigErrorBar.vue";
 
 const engine = useEngine();
+
+// 标题跟着平台变：切到小红书就不该还写着「BOSS 直聘助手」
+const currentPlatformName = computed(() => {
+  const p = engine.platforms.find((x) => x.name === engine.params.site);
+  return p?.display_name || "";
+});
 const { mode, toggle } = useTheme();
 const tab = ref<"logs" | "results">("logs");
 const showTour = ref(false);
@@ -152,7 +158,9 @@ onBeforeUnmount(() => {
     <header v-if="!engine.isFullscreen" class="flex items-center gap-3 px-6 py-3.5 border-b border-bg-border bg-bg-panel">
       <div class="w-8 h-8 rounded-xl bg-bg-raised border border-bg-border flex items-center justify-center text-fg font-bold">B</div>
       <div>
-        <h1 class="text-base font-semibold text-fg leading-tight">BOSS 直聘助手</h1>
+        <h1 class="text-base font-semibold text-fg leading-tight">
+          {{ currentPlatformName ? `${currentPlatformName}助手` : "招聘助手" }}
+        </h1>
       </div>
       <div class="flex-1"></div>
       <button

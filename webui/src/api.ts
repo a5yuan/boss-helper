@@ -13,6 +13,14 @@ export interface EngineConfig {
 export interface PlatformInfo {
   name: string;
   display_name: string;
+  /** 检索条件能力：false 表示这个平台没有对应筛选维度，界面上不该出现 */
+  supports_city?: boolean;
+  supports_salary?: boolean;
+  supports_job_nature?: boolean;
+  supports_degree?: boolean;
+  supports_experience?: boolean;
+  /** 关键词搜索是唯一路线（小红书），关掉会停在首页干等 */
+  requires_keyword_search?: boolean;
 }
 
 export interface StartParams {

@@ -14,8 +14,29 @@ const platformOptions = computed(() =>
   engine.platforms.map((p) => ({ label: p.display_name || p.name, value: p.name }))
 );
 
+// 当前平台的能力声明：决定显示哪些筛选框（不是每个平台都像 BOSS 那样有一堆筛选项）
+const caps = computed(() => {
+  const p = engine.platforms.find((x) => x.name === engine.params.site);
+  return {
+    city: p?.supports_city !== false,
+    salary: p?.supports_salary !== false,
+    jobNature: p?.supports_job_nature !== false,
+    degree: p?.supports_degree !== false,
+    experience: p?.supports_experience !== false,
+    requiresKeyword: p?.requires_keyword_search === true,
+  };
+});
+
 function onPlatformChange(v: string) {
   engine.selectPlatform(v);
+  const p = engine.platforms.find((x) => x.name === v);
+  // 切到不支持的平台时把残留值清掉，否则界面上看不到、提交时却带着脏参数
+  if (p?.supports_city === false) engine.params.city_code = "";
+  if (p?.supports_salary === false) salaryRangeValue.value = "";
+  if (p?.supports_job_nature === false) engine.params.job_type = "";
+  if (p?.supports_degree === false) selectedDegrees.value = [];
+  if (p?.supports_experience === false) selectedExperience.value = [];
+  if (p?.requires_keyword_search) engine.params.keyword_search = true;
 }
 
 const browserOptions = [
@@ -270,13 +291,18 @@ async function confirmReset() {
     <div id="keyword-search-card" class="rounded-xl bg-bg-raised/60 border border-bg-border p-3">
       <label class="flex items-center justify-between cursor-pointer">
         <span class="text-sm font-medium text-fg">关键词搜索</span>
-        <GlassToggle v-model="engine.params.keyword_search" :disabled="engine.selectedRunning" />
+        <GlassToggle
+          v-model="engine.params.keyword_search"
+          :disabled="engine.selectedRunning || caps.requiresKeyword"
+        />
       </label>
       <p class="text-[11px] text-fg-subtle mt-1.5 leading-relaxed">
         {{
-          engine.params.keyword_search
-            ? "开启：输入关键词后自动跳转到搜索页辅助分析"
-            : "关闭：手动模式，请在浏览器中自行搜索后再运行助手"
+          caps.requiresKeyword
+            ? "这个平台只支持关键词检索，已固定开启"
+            : engine.params.keyword_search
+              ? "开启：输入关键词后自动跳转到搜索页辅助分析"
+              : "关闭：手动模式，请在浏览器中自行搜索后再运行助手"
         }}
       </p>
     </div>
@@ -297,8 +323,8 @@ async function confirmReset() {
       <p class="text-[11px] text-fg-subtle mt-1">必填，提交后自动跳转到对应搜索结果页</p>
     </div>
 
-    <!-- 城市（仅关键词路线） -->
-    <div v-if="engine.params.keyword_search">
+    <!-- 城市（仅关键词路线，且平台支持） -->
+    <div v-if="engine.params.keyword_search && caps.city">
       <label class="field-label flex items-center justify-between">
         <span>城市</span>
         <button
@@ -335,7 +361,7 @@ async function confirmReset() {
     </div>
 
     <!-- 薪资范围（初始筛选，Boss 标准档位） -->
-    <div>
+    <div v-if="caps.salary">
       <label class="field-label">薪资范围 (K/月，可选)</label>
       <GlassSelect
         :model-value="salaryRangeValue"
@@ -358,7 +384,7 @@ async function confirmReset() {
     </div>
 
     <!-- 工作性质 -->
-    <div>
+    <div v-if="caps.jobNature">
       <label class="field-label">工作性质 (可选)</label>
       <GlassSelect
         :model-value="engine.params.job_type"
@@ -370,7 +396,7 @@ async function confirmReset() {
     </div>
 
     <!-- 学历要求 -->
-    <div>
+    <div v-if="caps.degree">
       <label class="field-label">学历要求 (可选)</label>
       <GlassMultiSelect
         :model-value="selectedDegrees"
@@ -383,7 +409,7 @@ async function confirmReset() {
     </div>
 
     <!-- 工作经验 -->
-    <div>
+    <div v-if="caps.experience">
       <label class="field-label">工作经验 (可选)</label>
       <GlassMultiSelect
         :model-value="selectedExperience"
