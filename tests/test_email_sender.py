@@ -96,18 +96,30 @@ class TestLocalChecks(SenderCase):
         self.assertEqual(result["reason"], "attachment_missing")
         self.assertEqual(result["category"], "draft")
 
-    def test_video_attachment_rejected_even_if_file_exists(self):
-        """g. 附件是真实存在的 .mp4：仍拒发，error 说明走正文链接。"""
+    def test_small_video_is_allowed(self):
+        """2026-12-08 起：作品演示视频跟着简历发，但限体积。
+
+        小视频（1.6MB 那种）放行；超过上限才拒。
+        """
         video = os.path.join(self.dir, "demo.mp4")
         with open(video, "wb") as f:
-            f.write(b"\x00\x00\x00\x18ftypmp42")
+            f.write(b"ftypmp42" * 1024)
+        conn = mock.MagicMock()
+        conn.send_message.return_value = {}   # 空 dict = 没有被拒收的收件人
+        with mock.patch.object(sender, "_connect", return_value=conn),              mock.patch.object(sender, "_build_message", return_value=(object(), "mid")):
+            result = sender.send_mail(_draft(attachments=[video]), CFG)
+        self.assertTrue(result["ok"], result)
+        self.assertNotIn("video_attachment", str(result.get("reason")))
+
+    def test_oversized_video_is_rejected(self):
+        """超过 10MB 的视频拒发，原因里要说明体积。"""
+        video = os.path.join(self.dir, "huge.mp4")
+        with open(video, "wb") as f:
+            f.truncate(sender.VIDEO_MAX_BYTES + 1024)
         result = sender.send_mail(_draft(attachments=[video]), CFG)
         self.assertFalse(result["ok"])
-        self.assertEqual(result["reason"], "video_attachment")
-        self.assertEqual(result["category"], "draft")
-        self.assertIn("视频", result["error"])
-        self.assertIn("正文链接", result["error"])
-        self.assertIn("ADR-0009", result["error"])
+        self.assertEqual(result["reason"], "video_too_large")
+        self.assertIn("上限", result["error"])
 
     def test_non_pdf_attachment(self):
         path = os.path.join(self.dir, "notes.txt")

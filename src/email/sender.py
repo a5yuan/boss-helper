@@ -19,9 +19,10 @@ import time
 from datetime import datetime
 from email.message import EmailMessage
 from email.utils import make_msgid
+from html import escape as html_escape
 
 from src.config import output_base_dir
-from src.email.compose import VIDEO_EXTS
+from src.email.compose import IMAGE_EXTS, VIDEO_EXTS, VIDEO_MAX_BYTES
 
 # 视频扩展名的唯一来源是 compose.VIDEO_EXTS：视频附件拉高垃圾邮件评分（ADR-0009）
 
@@ -79,25 +80,33 @@ def _check_draft(draft: dict, cfg: dict) -> dict | None:
         return _fail("draft_invalid", "draft", "邮件主题或正文为空，拒绝发送")
 
     pdfs: list[str] = []
+    videos: list[str] = []
     for path in _attachment_paths(draft):
         ext = os.path.splitext(path)[1].lower()
-        if ext in VIDEO_EXTS:
-            return _fail(
-                "video_attachment", "draft",
-                "附件是视频，拒绝发送：视频附件会拉高垃圾邮件评分，"
-                "演示内容请走正文链接（ADR-0009）",
-                _basename(path),
-            )
-        if ext != ".pdf":
-            return _fail("attachment_not_pdf", "draft",
-                         f"附件 {_basename(path)} 不是 PDF，拒绝发送：邮件只带一个简历 PDF")
         if not os.path.isfile(path):
             return _fail("attachment_missing", "draft",
                          f"附件文件不存在，拒绝发送：{path}")
+        if ext in VIDEO_EXTS:
+            # 2026-12-08 需求变更：作品演示视频跟着简历发，但必须有体积上限
+            size = os.path.getsize(path)
+            if size > VIDEO_MAX_BYTES:
+                return _fail(
+                    "video_too_large", "draft",
+                    f"演示视频有 {size / 1024 / 1024:.1f}MB，超过 "
+                    f"{VIDEO_MAX_BYTES // 1024 // 1024}MB 上限，拒绝发送",
+                    _basename(path),
+                )
+            videos.append(path)
+            continue
+        if ext != ".pdf":
+            return _fail("attachment_not_pdf", "draft",
+                         f"附件 {_basename(path)} 既不是 PDF 也不是视频，拒绝发送")
         pdfs.append(path)
     if len(pdfs) > 1:
-        # ADR-0009：附件只带 1 个 PDF，多余的会让邮件更可疑
+        # ADR-0009：简历只带 1 份，多余的会让邮件更可疑
         return _fail("draft_invalid", "draft", "附件超过一个 PDF，拒绝发送：邮件只带一份简历")
+    if len(videos) > 1:
+        return _fail("draft_invalid", "draft", "演示视频只能带一个，拒绝发送")
     return None
 
 
@@ -115,8 +124,45 @@ def _connect(cfg: dict, timeout: float):
     return smtplib.SMTP(host, port, timeout=timeout)
 
 
+def _html_body(plain: str, cids: dict[str, str]) -> str:
+    """纯文本正文 → HTML，展示图内嵌在开场段之后。
+
+    只做最小转换：空行分段、单换行 <br>、HTML 转义。
+    不引外部 CSS —— 邮件客户端会剥掉大半，反而容易进垃圾箱。
+
+    图片固定插在第二段之后（第一段是问候、第二段是为什么来），
+    因为正文里不会出现图片文件名，靠字符串匹配永远插不进去。
+    """
+    nl = chr(10)
+    blocks = [b for b in str(plain or "").split(nl + nl) if b.strip()]
+    has_caption = any("效果图" in b for b in blocks)
+    parts: list[str] = []
+    inserted = False
+    for index, block in enumerate(blocks):
+        safe = html_escape(block).replace(nl, "<br>")
+        parts.append(f'<p style="margin:0 0 12px 0">{safe}</p>')
+        # 有说明段就插在它后面；没有才退回第二段之后
+        caption_hit = "效果图" in block
+        if not inserted and cids and (caption_hit or (not has_caption and index >= 1)):
+            for cid in cids.values():
+                parts.append(
+                    f'<p style="margin:0 0 12px 0">'
+                    f'<img src="cid:{cid}" alt="演示截图" style="max-width:600px;width:100%"></p>')
+            inserted = True
+    if cids and not inserted:
+        for cid in cids.values():
+            parts.append(f'<p style="margin:0 0 12px 0"><img src="cid:{cid}" alt="演示截图" '
+                         f'style="max-width:600px;width:100%"></p>')
+    return ('<div style="font-family:-apple-system,Segoe UI,sans-serif;font-size:14px;'
+            'line-height:1.7;color:#222">' + "".join(parts) + "</div>")
+
+
 def _build_message(draft: dict, cfg: dict) -> tuple[EmailMessage, str]:
-    """拼一封纯文本邮件；附件只加 PDF。返回 (消息, Message-ID)。"""
+    """拼一封邮件：纯文本 + （有图时）HTML 内嵌图 + 附件。
+
+    附件规则见 compose._collect_attachments：简历 PDF、演示视频（有体积上限）。
+    展示图不进附件列表，以 cid 内嵌在正文里 —— 收件人不用点开就能看到效果。
+    """
     msg = EmailMessage()
     message_id = make_msgid()
     user = str(cfg.get("user") or "").strip()
@@ -125,11 +171,33 @@ def _build_message(draft: dict, cfg: dict) -> tuple[EmailMessage, str]:
         msg["From"] = user
     msg["Subject"] = str(draft.get("subject") or "").strip()
     msg["Message-ID"] = message_id
-    msg.set_content(str(draft.get("body") or ""))
+
+    body = str(draft.get("body") or "")
+    msg.set_content(body)
+
+    images = draft.get("inline_images")
+    images = [str(v).strip() for v in images if isinstance(v, str) and str(v).strip()]         if isinstance(images, list) else []
+    images = [p for p in images if os.path.isfile(p)
+              and os.path.splitext(p)[1].lower() in IMAGE_EXTS]
+
+    if images:
+        cids = {_basename(path): make_msgid(domain="showcase") for path in images}
+        msg.add_alternative(_html_body(body, cids), subtype="html")
+        html_part = msg.get_payload()[1]
+        for path in images:
+            ext = os.path.splitext(path)[1].lower().lstrip(".")
+            maintype = "image"
+            subtype = "jpeg" if ext in ("jpg", "jpeg") else ext
+            with open(path, "rb") as f:
+                html_part.add_related(f.read(), maintype=maintype, subtype=subtype,
+                                      cid=f"<{cids[_basename(path)]}>",
+                                      filename=_basename(path))
 
     for path in _attachment_paths(draft):
+        ext = os.path.splitext(path)[1].lower()
+        maintype, subtype = ("video", ext.lstrip(".")) if ext in VIDEO_EXTS             else ("application", "pdf")
         with open(path, "rb") as f:
-            msg.add_attachment(f.read(), maintype="application", subtype="pdf",
+            msg.add_attachment(f.read(), maintype=maintype, subtype=subtype,
                                filename=_basename(path))
     return msg, message_id
 

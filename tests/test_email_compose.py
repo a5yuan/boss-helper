@@ -73,6 +73,34 @@ class TestBuildDraft(unittest.TestCase):
         self.assertTrue(draft["ok"], draft.get("error"))
         self.assertNotIn("\n\n\n", draft["body"])
 
+    def test_demo_video_and_showcase_image_from_cfg(self):
+        """配置里的固定演示视频与展示图：视频进附件，图进内嵌，正文加一句说明。"""
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            video = os.path.join(tmp, "demo.mp4")
+            image = os.path.join(tmp, "show.png")
+            with open(video, "wb") as f:
+                f.write(b"PNG-sample-bytes")
+            draft = build_draft(_note(), RESUME, {
+                "sender_name": "张三", "demo_video": video, "showcase_image": image,
+            })
+        self.assertTrue(draft["ok"], draft.get("error"))
+        self.assertTrue(any(v.endswith("demo.mp4") for v in draft["attachments"]))
+        self.assertTrue(any(i.endswith("show.png") for i in draft["inline_images"]))
+        self.assertIn("效果图", draft["body"])
+        self.assertIn("演示视频", draft["body"])
+
+    def test_oversized_video_dropped_with_warning(self):
+        """超过上限的视频不进附件，只在 warnings 里说明。"""
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            video = os.path.join(tmp, "huge.mp4")
+            with open(video, "wb") as f:
+                f.truncate(11 * 1024 * 1024)
+            draft = build_draft(_note(), RESUME, {"sender_name": "x", "demo_video": video})
+        self.assertFalse(any(v.endswith("huge.mp4") for v in draft["attachments"]))
+        self.assertTrue(any("上限" in w for w in draft["warnings"]))
+
     def test_recipient_missing_or_invalid(self):
         """b. 收件人为空或格式不对：ok=False，错误里要有「收件邮箱」。"""
         for bad in ("", "   ", "not-an-email", "a@b", "a b@example.com"):

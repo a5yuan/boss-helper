@@ -38,8 +38,17 @@ HIGHLIGHT_SENTENCE = "笔记里提到 {words}，这些方向我有对应经验�
 # 没命中任何关键词时只表达兴趣，不编造技能，避免把不存在的经验写进邮件。
 NO_HIGHLIGHT_SENTENCE = "看到这个方向后我很感兴趣，希望进一步了解岗位的具体需求。"
 
-# 视频附件一律不带：ADR-0009 决定演示走正文链接，视频附件会拉高垃圾邮件评分。
+# 视频附件默认不带：ADR-0009 原决定是演示走正文链接。
+# 2026-12-08 需求变更：作品演示视频要跟着简历一起发给 HR，改为「带，但有体积上限」。
 VIDEO_EXTS = (".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v")
+IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".gif")
+
+# 视频可以带，但必须有上限：1.6MB 的作品演示没问题，50MB 的录屏会让整封信被判垃圾邮件
+VIDEO_MAX_BYTES = 10 * 1024 * 1024
+
+# 展示图下面得有句话说明它是什么，否则收件人看到一张陌生截图会一脸问号。
+# sender 的 HTML 化会在这句所在段落后插入图片（靠这句里的关键词定位）。
+MEDIA_CAPTION = "下面这张是我做的企业知识库问答效果图：检索命中、知识图谱、原文引用一条链路。"
 
 _EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 # 收件人为空时模板会留下悬空的分隔符（如「应聘 后端 — 」），统一在结尾清掉。
@@ -141,38 +150,65 @@ def _normalize_subject(text: str) -> str:
     return _TRAILING_SEP_RE.sub("", collapsed)
 
 
-def _collect_attachments(note: dict, resume_path: str) -> tuple[list[str], list[str]]:
-    """返回 (保留的 PDF 附件, 警告列表)，只检查扩展名，不 stat 文件。
+def _collect_attachments(note: dict, resume_path: str,
+                         media: dict | None = None) -> tuple[list[str], list[str], list[str]]:
+    """返回 (随信附件, 正文内嵌图片, 警告列表)。
 
-    约束：最多 1 个简历 PDF；视频附件带 spam 风险（ADR-0009 约定走链接）；
-    其它非 PDF 一律忽略并留下警告。
+    规则（2026-12-08 调整）：
+    - 简历 PDF 最多 1 个
+    - 演示视频可带 1 个，但超过 VIDEO_MAX_BYTES 就拒绝（体积是垃圾邮件评分的主要变量）
+    - 展示图走内嵌（cid），不占附件位，正文里直接显示
     """
     extra = note.get("attachments")
     if not isinstance(extra, list):
         extra = []
-    candidates = [resume_path] + extra
+    media = media if isinstance(media, dict) else {}
 
+    # 固定的演示素材也走同一条校验：体积上限、扩展名一样要管
+    fixed_media = [str(media.get(k) or "").strip() for k in ("showcase_image", "demo_video")]
+    candidates = [resume_path] + extra + [m for m in fixed_media if m]
     kept: list[str] = []
+    images: list[str] = []
     warnings: list[str] = []
+    pdf_taken = False
+    video_taken = False
+
     for raw in candidates:
         if not isinstance(raw, str) or not raw.strip():
             continue
         path = raw.strip()
         ext = os.path.splitext(path)[1].lower()
         if ext in VIDEO_EXTS:
-            warnings.append(
-                f"附件 {_basename(path)} 是视频，已忽略：视频附件会拉高垃圾邮件评分，"
-                "演示内容请走正文链接（ADR-0009）。"
-            )
+            if video_taken:
+                warnings.append(f"已经有演示视频，忽略多余的 {_basename(path)}。")
+                continue
+            try:
+                size = os.path.getsize(path)
+            except OSError:
+                warnings.append(f"视频 {_basename(path)} 读不到，已忽略。")
+                continue
+            if size > VIDEO_MAX_BYTES:
+                warnings.append(
+                    f"视频 {_basename(path)} 有 {size / 1024 / 1024:.1f}MB，超过 "
+                    f"{VIDEO_MAX_BYTES // 1024 // 1024}MB 上限，已忽略（会拉高垃圾邮件评分）。"
+                )
+                continue
+            kept.append(path)
+            video_taken = True
+            continue
+        if ext in IMAGE_EXTS:
+            images.append(path)
             continue
         if ext != ".pdf":
             warnings.append(f"附件 {_basename(path)} 不是 PDF，已忽略。")
             continue
-        if kept:
+        if pdf_taken:
             warnings.append(f"只保留一个简历 PDF，已忽略多余的 {_basename(path)}。")
             continue
         kept.append(path)
-    return kept, warnings
+        pdf_taken = True
+
+    return kept, images, warnings
 
 
 def _render(template: str, mapping: dict[str, str]) -> str:
@@ -204,7 +240,11 @@ def build_draft(note: dict, resume_path: str, cfg: dict) -> dict:
     text = _first_text(note, ("text", "jd", "body", "desc"))
     sender = _first_text(cfg, ("sender_name",))
 
-    attachments, warnings = _collect_attachments(note, resume_path)
+    media = {
+        "demo_video": cfg.get("demo_video"),
+        "showcase_image": cfg.get("showcase_image"),
+    }
+    attachments, inline_images, warnings = _collect_attachments(note, resume_path, media)
     if not attachments:
         return {
             "ok": False,
@@ -243,6 +283,16 @@ def build_draft(note: dict, resume_path: str, cfg: dict) -> dict:
     if not body.strip():
         return {"ok": False, "error": "邮件正文为空，请检查 body_template"}
 
+    if inline_images and opening and opening in body:
+        body = body.replace(opening, opening + "\n\n" + MEDIA_CAPTION, 1)
+
+    # 附件里的演示视频不会自己被发现，正文里得说一声
+    video_attached = next((p for p in attachments
+                           if os.path.splitext(p)[1].lower() in VIDEO_EXTS), "")
+    if video_attached:
+        body = body.rstrip() + (
+            f"\n\n（附件另含作品演示视频 {_basename(video_attached)}，可直接下载查看。）")
+
     personalizer = cfg.get("personalize")
     if not callable(personalizer):
         personalizer = personalize
@@ -267,6 +317,7 @@ def build_draft(note: dict, resume_path: str, cfg: dict) -> dict:
         "subject": subject,
         "body": body,
         "attachments": attachments,
+        "inline_images": inline_images,
         "links": {"github": github, "video": video},
         "meta": meta,
         "warnings": warnings,

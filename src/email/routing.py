@@ -139,9 +139,21 @@ def draft_for_job(job: dict, ai_cfg: dict, email_cfg: dict,
     entry = _pick_entry(job, entries, ai_cfg.get("default_resume"))
     pdf = _resolve_pdf(entry, entries, ai_cfg)
 
+    project_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+    def _resolve(value) -> str:
+        """配置里的相对路径按项目根解析，避免受运行目录影响。"""
+        text = str(value or "").strip()
+        if not text:
+            return ""
+        return text if os.path.isabs(text) else os.path.join(project_dir, text)
+
     cfg = {
         "sender_name": email_cfg.get("sender_name") or "",
         "github": email_cfg.get("github") or "",
+        # 固定的展示图与演示视频：所有邮件通用，配置一次
+        "showcase_image": _resolve(email_cfg.get("showcase_image")),
+        "demo_video": _resolve(email_cfg.get("demo_video")),
     }
     draft = build_draft(note, pdf, cfg)
     if not pdf:

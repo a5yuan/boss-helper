@@ -85,3 +85,6 @@ LESSONS.md
 skills-lock.json
 # 崩溃转储
 *.stackdump
+
+# 邮件用的个人素材（演示视频 / 截图），不进版本库
+assets/mail/

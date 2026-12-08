@@ -611,6 +611,9 @@ def load_email_config() -> dict:
         "use_tls": layer["use_tls"],
         "sender_name": sender_name,
         "github": str(raw.get("github") or "").strip(),
+        # 固定的作品演示素材：所有邮件通用，只从 config 的 email 段读
+        "demo_video": str(raw.get("demo_video") or "").strip(),
+        "showcase_image": str(raw.get("showcase_image") or "").strip(),
         "daily_limit": _email_int(raw.get("daily_limit"), DEFAULT_DAILY_LIMIT),
         "min_interval": _email_int(raw.get("min_interval"), DEFAULT_MIN_INTERVAL),
         "mailbox_url": _mailbox_url(layer["user"]),
