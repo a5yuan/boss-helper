@@ -15,6 +15,9 @@
 **不负责**：生成草稿（`compose.py`）、前端交互与「全部发送」按钮（P5）、
 投递状态机（`tracking.json`）、AI 评分。也不负责自动重试。
 
+P5 起多了一层 HTTP：`server/app.py` 的 `/api/email/*` 负责把采集岗位变成草稿
+（`routing.py`）并起后台线程批量发送，发送规则本身仍全部由 `guard` / `sender` 决定。
+
 ## 不变量
 
 - **失败不自动重试**。ADR-0009 第 3 节：重试最容易触发风控。`sender.py` 里不出现重试循环，
@@ -57,6 +60,32 @@ src/utils/secrets_store.py →  只依赖标准库
 | `src/config.py`（`load_email_config`） | SMTP 三层解析的唯一入口 |
 | `src/utils/secrets_store.py` | `smtp` 段的 DPAPI 存取 |
 | `src/email/__main__.py` | `python -m src.email check/send/config` 自测入口 |
+| `src/email/routing.py` | 岗位 → 草稿：挑简历、`.md` → 同名 `.pdf`、字段翻译 |
+| `server/app.py` | `/api/email/preview`、`/api/email/send`、`/api/email/status` 与 `email-send` 事件 |
+
+## P5：HTTP 层与后台批量发送
+
+`GET /api/email/preview?file=&job_id=&platform=` 三个参数齐了才生成**真实**草稿
+（`routing.draft_for_job`），返回 `{ok, draft, warnings, sample: false}`；缺任何一个
+退回原来的示例草稿（扁平 dict + `sample: true`），前端没选岗位时也能渲染字段。
+
+`POST /api/email/send` 只做校验和排队，立刻返回 `task_id`。真正的发送在
+`_run_email_batch` 后台线程里：每封先 `draft_for_job`，再 `check_send`，通过了才
+`send_mail` + `record_sent`（失败也记，闸门靠历史判断重复与限额）。单封外面包
+`try/except`，异常记 `internal_error` 并继续下一封。
+
+**后台线程是不变量，不是实现细节**：`min_interval` 默认 60 秒，10 封信要 10 分钟，
+HTTP 请求撑不住；线程在两次真实发送之间 `sleep(gap + 0.5)`，否则 `guard` 的
+`too_soon` 会把除第一封以外的全部拒掉。`dry_run` 只过闸门——不 `send_mail`、
+不 `record_sent`、不 sleep。
+
+每封结束往 `_email_events` 队列投一条
+`{type: "email-send", task_id, index, total, job_id, ok, reason}`，`ws_endpoint`
+每轮和采集事件一起转发。`/api/email/status` 只回进度数字和结果列表，不回线程对象。
+批量发送同一时刻只允许一个（有 `running` 的任务就拒新请求）。
+
+`mailbox_url` 由 `load_email_config()` 从选中层的 `user` 域名推出（qq / 163 / 126 /
+gmail），前端发完信跳过去；不认识的域名给空串，不猜。
 
 ## 已知陷阱
 
@@ -79,6 +108,7 @@ src/utils/secrets_store.py →  只依赖标准库
 
 ```bash
 python -m unittest tests.test_email_guard tests.test_email_sender tests.test_email_config tests.test_email_cli -v
+python -m unittest tests.test_email_routing tests.test_email_send_api -v
 ```
 
 手动步骤（不真发）：
