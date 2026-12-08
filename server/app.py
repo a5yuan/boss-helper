@@ -11,7 +11,7 @@ import queue
 import threading
 import time
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import requests
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
@@ -1446,6 +1446,13 @@ def _run_email_batch(state: dict, items: list, ai_cfg: dict, email_cfg: dict) ->
     gap = max(gap, 0)
 
     sent_attempts = 0
+    # 同批内必须互相看得见：load_history() 只反映批次开始前的磁盘状态，
+    # dry_run 根本不落盘，真实发送也受文件写入时序影响 —— 只靠它会让同一批里
+    # 发给同一个 HR 的多封信全部放行，正好是最该避免的骚扰模式。
+    batch_history: list[dict] = []
+    # dry_run 不真发、也不 sleep，若照真实时钟算，第二封起必然撞 min_interval，
+    # 试运行就永远只能测出第一封。用虚拟时钟按 gap 往前推，模拟真实节奏。
+    virtual_offset = 0
     try:
         for idx, (jid, job) in enumerate(items, 1):
             try:
@@ -1453,11 +1460,17 @@ def _run_email_batch(state: dict, items: list, ai_cfg: dict, email_cfg: dict) ->
                 if not draft.get("ok"):
                     result = {"job_id": jid, "ok": False, "reason": "draft_invalid"}
                 else:
-                    gate = check_send(draft, load_history(), email_cfg, datetime.now())
+                    now = datetime.now() + timedelta(seconds=virtual_offset)
+                    gate = check_send(draft, load_history() + batch_history, email_cfg, now)
                     if not gate.get("ok"):
                         result = {"job_id": jid, "ok": False, "reason": gate.get("reason")}
                     elif state["dry_run"]:
-                        # 试运行只过闸门，不发信、不记记录、不 sleep
+                        # 试运行只过闸门，不发信、不落盘、不 sleep。
+                        # 但本批历史要记，否则同批重复地址测不出来。
+                        batch_history.append({"at": now.isoformat(),
+                                              "to": draft.get("to"), "ok": True,
+                                              "category": ""})
+                        virtual_offset += gap
                         result = {"job_id": jid, "ok": True, "reason": "ok"}
                     else:
                         if sent_attempts and gap > 0:
@@ -1467,6 +1480,10 @@ def _run_email_batch(state: dict, items: list, ai_cfg: dict, email_cfg: dict) ->
                         out = send_mail(draft, email_cfg)
                         # 失败也记：闸门靠历史判断重复投递与当天限额
                         record_sent(draft, out)
+                        batch_history.append({"at": now.isoformat(),
+                                              "to": draft.get("to"),
+                                              "ok": bool(out.get("ok")),
+                                              "category": str(out.get("category") or "")})
                         result = {
                             "job_id": jid,
                             "ok": bool(out.get("ok")),

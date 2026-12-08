@@ -187,6 +187,25 @@ class TestSend(_Base):
         self.assertEqual([r["reason"] for r in status["results"]], ["ok", "ok"])
         self.assertEqual(len(server_app._drain_email_events()), 2)
 
+    def test_same_email_within_one_batch_is_deduped(self):
+        """同一批发给同一个 HR 只能有一封。
+
+        load_history() 只反映批次开始前的磁盘状态，同批内的重复必须靠内存里的
+        批次历史拦，否则一键发送会连发多封到同一个收件人。
+        """
+        jobs = [_job("a1", "后端工程师", "same@x.com"), _job("a2", "前端工程师", "same@x.com")]
+        with open(os.path.join(self.out, "jobs_same.json"), "w", encoding="utf-8") as f:
+            json.dump(jobs, f, ensure_ascii=False)
+
+        with mock.patch.object(server_app, "send_mail",
+                               return_value={"ok": True, "message_id": "m"}) as send,              mock.patch.object(server_app, "record_sent"),              mock.patch.object(server_app, "load_history", return_value=[]):
+            resp = self._send(self._body(["a1", "a2"], file="jobs_same.json"))
+
+        self.assertEqual(send.call_count, 1, "同一收件人只该真的发一封")
+        status = server_app.api_email_status(resp["task_id"])
+        self.assertEqual([r["ok"] for r in status["results"]], [True, False])
+        self.assertEqual(status["results"][1]["reason"], "duplicate_recipient")
+
     def test_unknown_job_is_skipped(self):
         with mock.patch.object(server_app, "send_mail",
                                return_value={"ok": True, "message_id": "m"}) as send, \
