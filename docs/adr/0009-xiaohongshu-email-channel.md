@@ -9,7 +9,7 @@
 
 - 官方开放平台**没有关键词检索接口**（只有按 note_id 查详情 + 评论），且要企业资质
 - 未登录访问搜索页直接被风控拦（`error_code=300012`）
-- 直接拼 `/explore/<id>` 是 404，必须用**原生鼠标事件**点卡片，token 由 SPA 自己带上
+- 直接拼 `/explore/<id>` 是 404；可行做法是对封面元素派发**合成 MouseEvent**，token 由 SPA 自己带上（原生坐标点击实测不可靠，见侦察文档第六节）
 - 抽样 18 次点击、14 篇读到正文：**邮箱命中率约 21%**，薪资 0 篇，Base 约一半
 
 ## 决策
@@ -21,7 +21,7 @@
 | 契约方法 | 小红书实现 |
 |---|---|
 | `list_jobs()` | 返回笔记卡片，`job_id` = note id，`title` = 笔记标题 |
-| `click_card()` | 原生鼠标事件点卡片（URL 会带上 `xsec_token`） |
+| `click_card()` | 对封面派发合成 MouseEvent（URL 会带上 `xsec_token`）；原生点击兜底 |
 | `read_detail()` | 读 `#detail-desc` 的 innerText |
 | `probe_online()` | 恒返回 unknown（笔记没有在线状态） |
 | `open_chat()` 等 | `unsupported` |
