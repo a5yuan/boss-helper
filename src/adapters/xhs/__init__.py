@@ -261,38 +261,49 @@ class XhsAdapter:
         return {"ok": False, "reason": "unsupported: note_has_no_online_state"}
 
     def click_card(self, job_id: str) -> ClickResult:
-        """定位卡片后发原生鼠标事件；未生效时补点一次。
+        """对封面派发合成鼠标事件；URL 没变化时才用坐标兜底点一次。
 
-        侦察数据：22 张卡片、18 次点击里有 2 次没生效，所以允许重试一次。
+        合成事件是主路径：这个瀑布流由 JS 计算布局，22 张卡片的
+        getBoundingClientRect 和 CDP DOM.getBoxModel 都返回同一个坐标，
+        坐标点击不可信。原生 Input.dispatchMouseEvent 只在合成事件失败后
+        试一次，作为结构变化时的兜底。
         """
         if self.page is None:
             return {"ok": False, "index": -1, "total": 0, "reason": "no_page"}
         note_id = str(job_id or "")
         try:
-            last = {"index": -1, "total": 0}
-            for attempt in range(2):
-                # 每次点击前重新定位：第一次点击可能让页面滚动或重排，
-                # 复用旧坐标会让补点落到别处。
-                info = self._locate_card(note_id)
-                index = info.get("index", -1)
-                total = info.get("total", 0)
-                total = total if isinstance(total, int) else 0
-                last = {"index": index if isinstance(index, int) else -1, "total": total}
-                if not info.get("ok"):
-                    reason = str(info.get("reason") or "not_found")
-                    _dt("click_card", "locate_failed",
-                        {"note_id": note_id[:32], "total": total, "reason": reason})
-                    return {"ok": False, "index": -1, "total": total, "reason": reason}
-                x, y = info.get("x"), info.get("y")
-                if not isinstance(x, int) or not isinstance(y, int):
-                    return {"ok": False, "index": last["index"], "total": total,
-                            "reason": "bad_rect"}
+            info = self._dispatch_click(note_id)
+            index = info.get("index", -1)
+            index = index if isinstance(index, int) else -1
+            total = info.get("total", 0)
+            total = total if isinstance(total, int) else 0
+            if not info.get("ok"):
+                reason = str(info.get("reason") or "not_found")
+                _dt("click_card", "dispatch_failed",
+                    {"note_id": note_id[:32], "total": total, "reason": reason})
+                return {"ok": False, "index": -1, "total": total, "reason": reason}
 
-                self._native_click(x, y)
-                if self._wait_click_landed(note_id):
-                    return {"ok": True, "index": last["index"], "total": total, "reason": ""}
-                _dt("click_card", "click_miss", {"note_id": note_id[:32], "attempt": attempt + 1})
-            return {"ok": False, **last, "reason": "click_not_effective"}
+            _dt("click_card", "synthetic_dispatched",
+                {"note_id": note_id[:32], "index": index,
+                 "cover": str(info.get("cover") or "")})
+            if self._wait_click_landed(note_id):
+                return {"ok": True, "index": index, "total": total, "reason": ""}
+
+            # 合成事件没让 URL 变化，才用（不可信的）封面中心做一次原生兜底。
+            try:
+                x, y = int(info.get("x")), int(info.get("y"))
+            except (TypeError, ValueError):
+                x = y = None
+            if x is None or y is None or x <= 0 or y <= 0:
+                return {"ok": False, "index": index, "total": total,
+                        "reason": "click_not_effective"}
+            _dt("click_card", "native_fallback",
+                {"note_id": note_id[:32], "x": x, "y": y})
+            self._native_click(x, y)
+            if self._wait_click_landed(note_id):
+                return {"ok": True, "index": index, "total": total, "reason": ""}
+            return {"ok": False, "index": index, "total": total,
+                    "reason": "click_not_effective"}
         except StopError:
             raise
         except Exception as exc:
@@ -300,7 +311,7 @@ class XhsAdapter:
             return {"ok": False, "index": -1, "total": 0,
                     "reason": f"evaluate_failed:{type(exc).__name__}"}
 
-    def _locate_card(self, note_id: str) -> dict:
+    def _dispatch_click(self, note_id: str) -> dict:
         js = load_js("xhs_click.js", {"__NOTE_ID__": json.dumps(note_id, ensure_ascii=False)})
         info = _json_value(self.page.get_value(self.page.evaluate(js)), {})
         return info if isinstance(info, dict) else {}

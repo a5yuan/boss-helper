@@ -114,7 +114,8 @@ src.collector → server.tracer（仅函数内延迟 import）
 ### 小红书（`site="xhs"`）
 
 - **采集进适配器，投递不支持**：`src/adapters/xhs/` 只实现搜索 / 列表 / 点击 / 读正文；`open_chat` 等投递方法一律返回 `{"ok": false, "reason": "unsupported: delivery_mode_email"}`，`delivery_mode = "unsupported"`。邮件投递是独立模块的事（ADR-0009）。
-- **必须原生点击**：直接 `Page.navigate` 到 `/explore/<id>` 会 404（缺 `xsec_token`）；卡片里的 `a[href="/explore/<id>"]` 是 `display:none`，卡片也没有 `__vue__`，取不到 token。唯一可行方式是对卡片坐标发 `Input.dispatchMouseEvent`（mouseMoved → mousePressed → mouseReleased），让 SPA 自己补 token。见 `docs/research/xhs-recon-2026-12-08.md`。侦察样本 18 次点击里 2 次未生效，适配器在 URL 未带上 note id 时补点一次。
+- **合成事件打开笔记**：直接 `Page.navigate` 到 `/explore/<id>` 会 404（缺 `xsec_token`）；`cards[i].click()` 也无效。实测对封面依次派发 `mousedown / mouseup / click` 可行，URL 会带上 `xsec_token`，`#detail-desc` 出现。封面选择器三级回退 `a.cover → a → section`。
+- **坐标不可信**：瀑布流由 JS 计算布局，22 张卡片的 `getBoundingClientRect` 和 CDP `DOM.getBoxModel` 都返回同一个坐标 `(24,217)`，`elementFromPoint` 在卡片位置只返回 HTML 根节点。因此主路径不依赖坐标，也不做 `elementFromPoint` 自检；原生 `Input.dispatchMouseEvent` 只在合成事件没让 URL 变化时兜底一次。见 `docs/research/xhs-recon-2026-12-08.md`。
 - **note id 来自隐藏 anchor 的 href**：列表扫描 `section.note-item`，从 `a[href*="/explore/"]` 的 href 正则取 note id；缺 href 的卡片直接跳过。正文节点是 `#detail-desc`。
 - **App 墙是 skip 不是失败**：正文出现「当前笔记暂时无法浏览 / 打开小红书App」时返回 `{success: false, skipped: true, skip_reason: "app_wall"}`，引擎不重试、不计解析失败。
 - **note id 兼作 encrypt_job_id**：小红书没有 BOSS 那种会话内 `securityId` 与持久化 id 的分层，note id 页面内稳定，`security_id` 与 `encrypt_job_id` 都填它，`/api/focus` 靠它走 click 分支。

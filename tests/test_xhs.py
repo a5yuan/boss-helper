@@ -29,7 +29,8 @@ class FakeXhsPage:
     """只实现页面门面的假页面：按注入脚本里的 marker 分派。"""
 
     def __init__(self, cards=None, url=XHS_SEARCH, detail=None,
-                 login_container=False, click_lands=True, list_error="", cards_override=None):
+                 login_container=False, click_lands=True, synthetic_lands=True,
+                 list_error="", cards_override=None):
         self.cards = cards_override if cards_override is not None else (
             cards if cards is not None else [])
         self.list_error = list_error
@@ -39,6 +40,7 @@ class FakeXhsPage:
         }
         self.login_container = login_container
         self.click_lands = click_lands
+        self.synthetic_lands = synthetic_lands
         self.evaluate_calls = []
         self.cdp_calls = []
         self.brought_to_front = 0
@@ -65,10 +67,17 @@ class FakeXhsPage:
             note_id = self._note_id_from_click(expression)
             self._pending_id = note_id
             for index, card in enumerate(self.cards):
-                if note_id and note_id in (card.get("href") or ""):
+                match = re.search(r"/explore/([^/?#]+)", card.get("href") or "")
+                if note_id and match and match.group(1) == note_id:
+                    if self.synthetic_lands:
+                        self.url = (
+                            f"https://www.xiaohongshu.com/explore/{note_id}"
+                            "?xsec_token=synthetic"
+                        )
                     return json.dumps({
                         "ok": True, "index": index, "total": len(self.cards),
-                        "x": 120, "y": 80,
+                        "x": 120.5, "y": 80.5, "cover": "a.cover",
+                        "dispatched": ["mousedown", "mouseup", "click"],
                     })
             return json.dumps({
                 "ok": False, "index": -1, "total": len(self.cards),
@@ -263,22 +272,16 @@ class TestXhsClick(unittest.TestCase):
             0.05,
         )
 
-    def test_click_card_uses_native_mouse_events_not_js_click(self):
+    def test_click_card_prefers_synthetic_events_without_native_click(self):
         page = FakeXhsPage(cards_fixture())
         adapter = XhsAdapter(page, {"click_settle_s": 0, "click_land_timeout_s": 0.02})
 
         result = adapter.click_card("abc123")
 
         self.assertEqual(result, {"ok": True, "index": 0, "total": 3, "reason": ""})
-        self.assertEqual(len(page.cdp_calls), 3)
-        self.assertEqual(
-            [c["params"]["type"] for c in page.cdp_calls],
-            ["mouseMoved", "mousePressed", "mouseReleased"],
-        )
-        self.assertTrue(all(c["method"] == "Input.dispatchMouseEvent"
-                            for c in page.cdp_calls))
-        self.assertEqual(page.brought_to_front, 1)
-        self.assertFalse(any(".click()" in expr for expr in page.evaluate_calls))
+        self.assertEqual(page.cdp_calls, [])
+        self.assertEqual(page.brought_to_front, 0)
+        self.assertTrue(any("xhs:click" in expr for expr in page.evaluate_calls))
         self.assertIn("/explore/abc123", page.url)
         self.assertIn("xsec_token", page.url)
 
@@ -291,15 +294,33 @@ class TestXhsClick(unittest.TestCase):
         self.assertEqual(result["reason"], "card_not_found")
         self.assertEqual(page.cdp_calls, [])
 
-    def test_click_card_retries_once_then_reports_not_effective(self):
-        page = FakeXhsPage(cards_fixture(), click_lands=False)
+    def test_click_card_falls_back_to_one_native_click(self):
+        page = FakeXhsPage(cards_fixture(), synthetic_lands=False, click_lands=True)
+        adapter = XhsAdapter(page, {"click_settle_s": 0, "click_land_timeout_s": 0.02})
+
+        result = adapter.click_card("abc123")
+
+        self.assertEqual(result, {"ok": True, "index": 0, "total": 3, "reason": ""})
+        self.assertEqual(len(page.cdp_calls), 3)
+        self.assertEqual(
+            [c["params"]["type"] for c in page.cdp_calls],
+            ["mouseMoved", "mousePressed", "mouseReleased"],
+        )
+        self.assertTrue(all(c["method"] == "Input.dispatchMouseEvent"
+                            for c in page.cdp_calls))
+        self.assertEqual(page.cdp_calls[0]["params"]["x"], 120)
+        self.assertEqual(page.brought_to_front, 1)
+
+    def test_click_card_reports_failure_after_one_native_fallback(self):
+        page = FakeXhsPage(cards_fixture(), synthetic_lands=False, click_lands=False)
         adapter = XhsAdapter(page, {"click_settle_s": 0, "click_land_timeout_s": 0.02})
 
         result = adapter.click_card("abc123")
 
         self.assertFalse(result["ok"])
         self.assertEqual(result["reason"], "click_not_effective")
-        self.assertEqual(len(page.cdp_calls), 6)
+        # 只兜底一次，不循环重试
+        self.assertEqual(len(page.cdp_calls), 3)
 
 
 class TestXhsDetail(unittest.TestCase):
@@ -437,7 +458,16 @@ class FakeBrowser:
         if "xhs:click" in expression:
             match = re.search(r'const id = ("[^"]*");', expression)
             self._pending_id = json.loads(match.group(1)) if match else ""
-            return json.dumps({"ok": True, "index": 0, "total": 1, "x": 120, "y": 80})
+            if self._pending_id:
+                self.url = (
+                    f"https://www.xiaohongshu.com/explore/{self._pending_id}"
+                    "?xsec_token=synthetic"
+                )
+            return json.dumps({
+                "ok": True, "index": 0, "total": 1,
+                "x": 120.5, "y": 80.5, "cover": "a.cover",
+                "dispatched": ["mousedown", "mouseup", "click"],
+            })
         if "xhs:detail" in expression:
             return json.dumps({
                 "ok": True,

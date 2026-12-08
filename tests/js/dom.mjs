@@ -97,6 +97,7 @@ export class El {
     this.scrollTop = opts.scrollTop || 0;
     this.scrollHeight = opts.scrollHeight ?? 1000;
     this.scrolledIntoView = 0;
+    this.dispatched = [];
     this._text = opts.text || '';
     this._rect = {
       left: opts.rect?.left ?? 0,
@@ -162,6 +163,11 @@ export class El {
     this.lastScrollOptions = options;
   }
 
+  dispatchEvent(event) {
+    this.dispatched.push(event);
+    return true;
+  }
+
   querySelectorAll(selector) {
     return query(this, selector).filter(node => node !== this);
   }
@@ -191,21 +197,6 @@ export function makeDocument(children = []) {
     body,
     querySelectorAll: selector => query(body, selector),
     querySelector: selector => query(body, selector)[0] || null,
-    // 极简命中测试：按文档顺序倒序找第一个包含坐标的元素。
-    // 测试里把吸顶栏放在卡片之后，即可模拟它盖在卡片上层。
-    elementFromPoint: (x, y) => {
-      const nodes = query(body, '*');
-      for (let i = nodes.length - 1; i >= 0; i -= 1) {
-        const node = nodes[i];
-        if (node === body) continue;
-        const r = node.getBoundingClientRect();
-        if (r.width > 0 && r.height > 0
-            && x >= r.left && x < r.right && y >= r.top && y < r.bottom) {
-          return node;
-        }
-      }
-      return null;
-    },
   };
   return document;
 }
