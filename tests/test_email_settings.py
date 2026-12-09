@@ -105,7 +105,9 @@ class TestSettingsApi(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.saved: dict = {}
         self.patches = [
-            mock.patch.object(server_app, "load_email_config", lambda: {
+            # 端点内部是 `from src.config import load_email_config`，
+            # patch server_app 上的名字不起作用 —— 本机会「通过」，因为本机真有配置。
+            mock.patch("src.config.load_email_config", lambda *a, **k: {
                 "user": "me@qq.com", "sender_name": "测试", "github": "",
                 "host": "smtp.qq.com", "port": 465, "use_tls": True,
                 "password": "secret", "source": "secrets",
