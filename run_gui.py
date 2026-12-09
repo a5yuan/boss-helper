@@ -401,6 +401,23 @@ def _build_frontend():
     print("[+] 前端已构建到 server/static/")
 
 
+def _asset_version(index: str | None = None) -> str:
+    """从 server/static/index.html 里取构建哈希，拼成 `?v=xxx`。
+
+    没有静态产物（开发时用 Vite）就返回空串。``index`` 只给测试用。
+    """
+    index = index or os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                  "server", "static", "index.html")
+    try:
+        with open(index, "r", encoding="utf-8") as f:
+            html = f.read()
+    except OSError:
+        return ""
+    import re
+    match = re.search(r"index-([A-Za-z0-9_-]+)\.js", html)
+    return f"?v={match.group(1)}" if match else ""
+
+
 def main():
     try:
         _main_impl()
@@ -481,7 +498,9 @@ def _main_impl():
         print(f"[*] dev 模式：后端 {backend_port}，Vite {vite_port}（HMR 已就绪）")
     else:
         mode = "build" if is_build else "prod"
-        url = f"http://{HOST}:{backend_port}"
+        # 带上构建哈希：WebView2 会缓存 index.html，不换 URL 的话
+        # 重新构建之后窗口里还是旧包 —— 表现为「更新了但没有新功能」。
+        url = f"http://{HOST}:{backend_port}" + _asset_version()
         print(f"[*] {mode} 模式：后端 {backend_port}")
 
     if no_window:

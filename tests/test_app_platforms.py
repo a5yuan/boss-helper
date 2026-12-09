@@ -131,3 +131,45 @@ class TestResultsByPlatform(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestAssetVersion(unittest.TestCase):
+    """桌面窗口 URL 要带构建哈希，否则 WebView2 缓存 index.html，更新后还是旧界面。"""
+
+    @staticmethod
+    def _module():
+        import importlib.util
+        import os
+        spec = importlib.util.spec_from_file_location(
+            "run_gui_probe", os.path.join(os.path.dirname(os.path.dirname(
+                os.path.abspath(__file__))), "run_gui.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def test_returns_hash_from_index(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "index.html")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write('<script type="module" src="/assets/index-D2qzgCIj.js"></script>')
+            self.assertEqual(self._module()._asset_version(path), "?v=D2qzgCIj")
+
+    def test_missing_file_returns_empty(self):
+        self.assertEqual(self._module()._asset_version("/nonexistent/index.html"), "")
+
+    def test_index_without_hash_returns_empty(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "index.html")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("<html>没有 hash</html>")
+            self.assertEqual(self._module()._asset_version(path), "")
+
+    def test_real_index_has_hash(self):
+        """本仓库有构建产物时，URL 必须带上它。"""
+        module = self._module()
+        value = module._asset_version()
+        if value:
+            self.assertTrue(value.startswith("?v="))
+            self.assertGreater(len(value), 3)
