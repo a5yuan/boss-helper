@@ -40,8 +40,16 @@ def _setup_log_redirect():
         log_path = os.path.join(os.getcwd(), "startup.log")
 
     try:
-        # 每次启动覆盖旧日志，避免历史噪音干扰
-        log_file = open(log_path, "w", encoding="utf-8", errors="replace")
+        # 每次启动换新日志，避免历史噪音干扰。但若另一个实例正开着它
+        # （单实例锁检测到之前也会先走到这里），改名会失败 —— 此时追加，
+        # 不能把正在运行实例的诊断信息冲掉。
+        mode = "w"
+        if os.path.exists(log_path):
+            try:
+                os.replace(log_path, log_path + ".prev")
+            except OSError:
+                mode = "a"
+        log_file = open(log_path, mode, encoding="utf-8", errors="replace")
         sys.stdout = log_file
         sys.stderr = log_file
         # 让后续 print() 立即刷盘（不要等缓冲区满）
@@ -53,7 +61,10 @@ def _setup_log_redirect():
         # 兜底：重定向失败也不要让启动挂掉
         pass
 
-_setup_log_redirect()
+if __name__ == "__main__":
+    # 只有真正启动时才接管 stdout/stderr。被测试/工具 import 时不能动，
+    # 否则调用方的输出会全部被吞进 startup.log。
+    _setup_log_redirect()
 
 # 版本号（必须放在 uvicorn 之前，让启动日志第一行就能看到）
 try:
@@ -444,6 +455,19 @@ def _main_impl():
 
     if args.stop:
         _stop_all()
+        return
+
+    # 同一用户会话只允许一个实例：再双击时把已有窗口叫到前台，然后自己退出。
+    # 不这么做会抢 8848 端口、两个窗口写同一份数据。
+    from src.single_instance import SingleInstance, focus_existing_window
+
+    _instance = SingleInstance()
+    if not _instance.acquire():
+        activated = focus_existing_window()
+        if activated:
+            print(f"[!] {_APP_NAME} 已在运行，已将该窗口置前；本进程退出。")
+        else:
+            print(f"[!] {_APP_NAME} 已在运行，但没找到它的窗口；本进程退出。")
         return
 
     no_window = args.no_window or args.no_open or args.no_gui
