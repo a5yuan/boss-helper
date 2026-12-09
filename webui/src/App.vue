@@ -15,6 +15,7 @@ import SettingsDialog from "@/components/SettingsDialog.vue";
 import FirstRunWizard from "@/components/FirstRunWizard.vue";
 import AiConfigBar from "@/components/AiConfigBar.vue";
 import ConfigErrorBar from "@/components/ConfigErrorBar.vue";
+import RiskNotice from "@/components/RiskNotice.vue";
 
 const engine = useEngine();
 
@@ -284,6 +285,9 @@ onBeforeUnmount(() => {
         {{ engine.wsConnected ? "已连接" : "未连接" }}
       </span>
     </header>
+
+    <!-- 风险告知：默认收起成一行，随时可点开；不提供关闭 -->
+    <RiskNotice v-if="!engine.isFullscreen" />
 
     <!-- config.yaml 读不出来时会静默用默认值，必须让人知道 -->
     <ConfigErrorBar

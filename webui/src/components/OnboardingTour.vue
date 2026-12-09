@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref, watch, nextTick } from "vue";
+import { computed, ref, watch, nextTick } from "vue";
 import { GlassSpotlight2 } from "@/ui/components/highlight";
 import { GlassButton } from "@/ui/components/button";
 import { GlassCard } from "@/ui/components/card";
+import { GlassCheckbox } from "@/ui/components/checkbox";
 import { GlassTag } from "@/ui/components/tag";
 import { useEngine } from "@/stores/engine";
 
@@ -17,6 +18,15 @@ const emit = defineEmits<{
 
 const currentStep = ref(0);
 
+// 风险页必须当场勾选，才允许「我已了解」；跨会话记忆用 RISK_ACK_KEY
+const riskChecked = ref(false);
+const riskAcknowledged = ref(false);
+const isRiskStep = computed(() => !!steps[currentStep.value]?.requiresAck);
+// 已确认过风险的老用户，重新打开引导时停在欢迎页，不再拦一次
+const canGoPrev = computed(
+  () => currentStep.value > (riskAcknowledged.value ? 1 : 0)
+);
+
 type Placement = "right" | "left" | "top" | "bottom";
 
 interface TourStep {
@@ -24,9 +34,29 @@ interface TourStep {
   desc: string;
   target: string | null;
   position: Placement | "center";
+  /** 风险告知页：必须主动勾选确认才能继续 */
+  requiresAck?: boolean;
 }
 
+// 风险告知要点：和 README / LEGAL.md 同口径，用用户能看懂的话说
+const riskPoints = [
+  "这是个人求职辅助工具，仅供本人找工作使用，不用于商业代投。",
+  "工具会自动操作招聘平台（BOSS直聘 / 小红书 / 智联等），这类操作可能违反平台的用户协议。",
+  "账号存在被限制或封禁的风险。请控制操作频率，只使用本人真实登录的账号。",
+  "因使用本工具产生的一切后果由使用者自行承担，作者不承担任何责任。",
+  "不要用于群发骚扰、虚假简历或任何欺骗招聘方的场景。",
+];
+
+const RISK_ACK_KEY = "boss-helper:risk-acknowledged";
+
 const steps: TourStep[] = [
+  {
+    title: "⚠️ 使用前请先了解风险",
+    desc: "请先确认你理解下面的使用边界。勾选后才能继续。",
+    target: null,
+    position: "center",
+    requiresAck: true,
+  },
   {
     title: "欢迎使用 BOSS 直聘助手 👋",
     desc: "这是一款轻量、安全、且免去任何代码环境配置的桌面岗位分析整理工具。\n\n只需简单点击几下，即可自动化收集、整理及本地筛选你感兴趣的岗位。让我们用 1 分钟快速熟悉它的使用吧！",
@@ -221,7 +251,16 @@ watch(
   () => props.modelValue,
   (val) => {
     if (val) {
-      currentStep.value = 0;
+      try {
+        riskAcknowledged.value =
+          localStorage.getItem(RISK_ACK_KEY) === "true";
+      } catch {
+        // 隐私模式 / localStorage 不可用：按「没确认过」处理，宁可多问一次
+        riskAcknowledged.value = false;
+      }
+      riskChecked.value = false;
+      // 没确认过风险就从风险页开始；确认过的老用户直接从欢迎页开始
+      currentStep.value = riskAcknowledged.value ? 1 : 0;
       nextTick(() => {
         requestAnimationFrame(() => {
           updateBubblePosition();
@@ -233,6 +272,16 @@ watch(
 
 // ── 按钮逻辑 ────────────────────────────────────────────────
 const handleNext = () => {
+  if (isRiskStep.value) {
+    // 兜底：按钮虽已置灰，键盘/脚本触发也走同一条闸门
+    if (!riskChecked.value) return;
+    riskAcknowledged.value = true;
+    try {
+      localStorage.setItem(RISK_ACK_KEY, "true");
+    } catch {
+      // 存不进去只影响下次要不要再问一次，不影响本次继续
+    }
+  }
   if (currentStep.value < steps.length - 1) {
     currentStep.value++;
   } else {
@@ -241,7 +290,7 @@ const handleNext = () => {
 };
 
 const handlePrev = () => {
-  if (currentStep.value > 0) {
+  if (canGoPrev.value) {
     currentStep.value--;
   }
 };
@@ -320,7 +369,13 @@ const handleClose = () => {
           <GlassTag variant="brand">
             步骤 {{ currentStep + 1 }} / {{ steps.length }}
           </GlassTag>
-          <GlassButton variant="ghost" size="sm" @click="handleClose">
+          <!-- 风险页不给「跳过」：这不是可选项，必须当场确认 -->
+          <GlassButton
+            v-if="!isRiskStep"
+            variant="ghost"
+            size="sm"
+            @click="handleClose"
+          >
             跳过指引
           </GlassButton>
         </div>
@@ -334,9 +389,53 @@ const handleClose = () => {
           </p>
         </div>
 
-        <div class="flex justify-end mt-2 pt-3 border-t border-bg-border/30">
-          <GlassButton variant="solid" size="sm" @click="handleNext">
-            {{ currentStep === steps.length - 1 ? "完成开启" : "下一步" }}
+        <!-- 风险告知页：要点 + 主动勾选确认 -->
+        <template v-if="isRiskStep">
+          <ul
+            class="flex flex-col gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2.5"
+          >
+            <li
+              v-for="(point, i) in riskPoints"
+              :key="i"
+              class="flex gap-1.5 text-xs leading-relaxed text-fg-muted"
+            >
+              <span class="shrink-0" aria-hidden="true">·</span>
+              <span>{{ point }}</span>
+            </li>
+          </ul>
+          <div class="flex items-start gap-2 text-xs leading-relaxed text-fg-muted">
+            <GlassCheckbox v-model="riskChecked" class="mt-0.5" />
+            <!-- 点文字也能勾选：GlassCheckbox 是 button，原生 label 不会替它转发点击 -->
+            <span class="cursor-pointer select-none" @click="riskChecked = !riskChecked">
+              我已阅读并了解上述风险，愿意自行承担使用后果
+            </span>
+          </div>
+        </template>
+
+        <div class="flex items-center justify-between mt-2 pt-3 border-t border-bg-border/30">
+          <div class="flex gap-1.5">
+            <GlassButton
+              v-if="canGoPrev"
+              variant="ghost"
+              size="sm"
+              @click="handlePrev"
+            >
+              上一步
+            </GlassButton>
+          </div>
+          <GlassButton
+            variant="solid"
+            size="sm"
+            :disabled="isRiskStep && !riskChecked"
+            @click="handleNext"
+          >
+            {{
+              isRiskStep
+                ? "我已了解并继续"
+                : currentStep === steps.length - 1
+                ? "完成开启"
+                : "下一步"
+            }}
           </GlassButton>
         </div>
       </GlassCard>
@@ -409,6 +508,20 @@ html.dark .dark-tour-card {
 
 .dark-tour-card :deep(.border-t) {
   border-color: rgba(255, 255, 255, 0.1) !important;
+}
+
+/* 引导卡片是反色玻璃，GlassCheckbox 的默认边框按正色主题写死，这里跟着翻面 */
+html:not(.dark) .dark-tour-card :deep(.gcheck) {
+  border-color: rgba(255, 255, 255, 0.38) !important;
+}
+html:not(.dark) .dark-tour-card :deep(.gcheck:hover) {
+  border-color: rgba(255, 255, 255, 0.6) !important;
+}
+html.dark .dark-tour-card :deep(.gcheck) {
+  border-color: rgba(17, 17, 19, 0.32) !important;
+}
+html.dark .dark-tour-card :deep(.gcheck:hover) {
+  border-color: rgba(17, 17, 19, 0.5) !important;
 }
 </style>
 
