@@ -30,6 +30,7 @@
 | 加调试追踪 / 看调用链 | `.agents/skills/tracelink/SKILL.md` | 知道 span、scope、exporter 的接法 |
 | 合规检查 / 术语审查 | `.agents/workflows/compliance-check.md`、`LEGAL.md`、`docs/zhipin-robots.md` | 知道禁用词和 0 目标请求的边界 |
 | 发布 / 改版本号 / 打包 exe | `docs/release.md` | 知道版本号三处来源和发布前检查 |
+| 改自动更新 / 校验哈希 / 换包重启 | `docs/subsystems/update.md` + `docs/release.md` + `docs/adr/0014-desktop-distribution.md` | 知道为什么不能自己换文件、sha256 从哪来、updater 怎么等进程退出和失败回退 |
 | 了解产品用法 / 目录结构 | `README.md`、`使用说明.txt` | — |
 | 不确定该读什么 | 本文件「兜底」 | — |
 
@@ -69,6 +70,7 @@ docs/
     review-queue.md              ← 复核队列与投递跟踪
     ai-pipeline.md               ← AI 筛选与招呼语
     email-send.md                ← 邮件发送（SMTP 凭据 / 闸门 / 发送记录）
+    update.md                    ← 一键自动更新（检测 / 下载 / 校验 / 换包）
 prompts/
   nightly-review.md              ← 夜间复盘提示词
 tests/
