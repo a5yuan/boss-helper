@@ -126,6 +126,25 @@ start:
 - 打开集合存哪：`localStorage` 还是 `config.yaml`。倾向 localStorage —— 这是界面偏好，不是业务配置
 - 关标签时如果该平台有历史结果（`detachedResults`），要不要一起清
 
+## 真窗口验收（2026-12-09）
+
+不是无头浏览器，是真的 pywebview 窗口（CDP 截图，见 `docs/engineering/desktop-ui-verification.md`）：
+
+| 截图 | 验证了什么 |
+|---|---|
+| `docs/screenshots/app-tabs-two.png` | 两格（BOSS / 小红书），默认只有打开过的平台 |
+| `docs/screenshots/app-tabs-boss.png` | 切到 BOSS，标题变「BOSS 直聘助手」，参数面板换成 BOSS 那套（Chrome / 慢速 / 工作性质） |
+| `docs/screenshots/app-tabs-three.png` | 点 `+` 加智联，三格并存，标题和参数跟着当前标签 |
+| `docs/screenshots/app-tabs-add.png` | `+` 下拉只列未打开的平台（当时只剩智联） |
+| `docs/screenshots/app-tabs-dark.png` | 深色模式，状态点/选中高亮正常 |
+| `docs/screenshots/app-tabs-close.png` | 关到只剩一格，`×` 置灰（不能关光） |
+
+实测交互：
+- 切标签 → 标题 + 配置面板参数跟着变（参数按平台隔离生效）
+- `+` 加平台 → 新格出现并切过去
+- 关空闲标签 → 直接关；关运行中 → 弹确认（代码路径，需跑任务才触发）
+- 关到只剩一个 → `×` 置灰
+
 ## 相关
 
 - `webui/src/components/TaskTabs.vue` —— 现有标签栏，只在多任务时出现
