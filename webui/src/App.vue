@@ -16,6 +16,7 @@ import FirstRunWizard from "@/components/FirstRunWizard.vue";
 import AiConfigBar from "@/components/AiConfigBar.vue";
 import ConfigErrorBar from "@/components/ConfigErrorBar.vue";
 import RiskNotice from "@/components/RiskNotice.vue";
+import UpdateNotice from "@/components/UpdateNotice.vue";
 
 const engine = useEngine();
 
@@ -302,6 +303,9 @@ onBeforeUnmount(() => {
       @open-settings="openSettingsAt('model')"
       @dismiss="aiNoticeDismissed = true"
     />
+
+    <!-- 有新版本才出现；查不到 / 失败时组件自己安静地不渲染 -->
+    <UpdateNotice v-if="!engine.isFullscreen" />
 
     <main class="flex-1 min-h-0 overflow-hidden">
       <div id="main-split-container" class="flex h-full w-full">

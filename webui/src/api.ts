@@ -311,6 +311,38 @@ export interface AiFillStatus {
   finished: boolean;
 }
 
+// ---- 自动更新（ADR-0014）----
+
+export interface UpdateInfo {
+  /** 这次检查本身是否完成；网络失败时为 false，但 HTTP 仍是 200 */
+  ok: boolean;
+  has_update: boolean;
+  current_version: string;
+  latest_version: string;
+  download_url: string;
+  /** 空串 = 发布缺少校验文件，界面不给「立即更新」 */
+  sha256: string;
+  notes: string;
+  error: string;
+}
+
+export type UpdateStage =
+  | "idle"
+  | "checking"
+  | "downloading"
+  | "applying"
+  | "restarting"
+  | "error";
+
+export interface UpdateStatus {
+  running: boolean;
+  stage: UpdateStage;
+  done: number;
+  total: number;
+  version: string;
+  error: string;
+}
+
 export const api = {
   getPlatforms: () =>
     jsonFetch<{ ok: boolean; platforms: PlatformInfo[] }>("/api/platforms"),
@@ -468,6 +500,21 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(payload),
     }),
+
+  // ---- 自动更新（ADR-0014）----
+
+  /** 启动时查一次是否有新版本；失败也只是「这次没查到」，不提示。 */
+  checkUpdate: (signal?: AbortSignal) =>
+    jsonFetch<UpdateInfo>("/api/update/check", { signal }),
+
+  /** 起后台下载；真正的换包与重启由后端完成。 */
+  applyUpdate: () =>
+    jsonFetch<{ ok: boolean; error?: string }>("/api/update/apply", {
+      method: "POST",
+    }),
+
+  /** 下载进度轮询。stage 到 restarting 后主进程会退出。 */
+  updateStatus: () => jsonFetch<UpdateStatus>("/api/update/status"),
 
   /**
    * 弹 Windows 系统文件对话框选简历，只回路径。
