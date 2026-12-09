@@ -77,6 +77,9 @@ webui → /api, /ws（HTTP/WS，不 import Python）
 | POST | `/api/email/test` | 登录一次 SMTP 验证凭据；`credential` / `network` / `config_missing` 三档 |
 | POST | `/api/email/attachment/pick` | 弹系统文件对话框选演示视频 / 展示图，校验后**复制**到附件目录；取消返回 `cancelled: true` |
 | POST | `/api/email/attachment/remove` | 移除附件：删副本 + 清配置里的路径，只动附件目录内的文件 |
+| GET | `/api/update/check` | 查 GitHub Releases 最新版本；失败也回 HTTP 200，用 `ok` / `error` 表达。超时 5 秒 |
+| POST | `/api/update/apply` | 后台线程下载 + SHA256 校验 + 生成 updater；源码模式 / 非 Windows / 任务运行中一律拒绝。起完 updater 后主进程 `os._exit(0)` |
+| GET | `/api/update/status` | 更新进度：`running / stage / done / total / version / error`（`stage`: checking / downloading / applying / restarting / error） |
 | GET / DELETE | `/__debug_log` | 调试日志读写 |
 | GET / POST | `/api/debug/*` | 调试开关、scope、面板 |
 
@@ -95,6 +98,8 @@ webui → /api, /ws（HTTP/WS，不 import Python）
 - **`StaticFiles` 挂在 `/`**：新增路由必须在 mount 之前注册，否则会被静态托管吞掉；`/review` 就是靠这一点在 mount 之前注册的。
 - **Vite 构建 `outDir` 是 `../server/static`**：`build_exe.py` 又拷 `webui/dist`，两处产物要一致。
 - **端口**：dev 模式自动找空闲端口并写 `.env.local`；prod 固定 `BOSS_BACKEND_PORT`。
+- **自动更新只在打包版成立**：源码模式没有可替换的 exe，`/api/update/apply` 直接拒绝。换包是 `robocopy /MIR` 覆盖整个安装目录，所以用户数据必须已经在 `%APPDATA%`（`src/app_paths.py`）；这也是 ADR-0014 把数据搬出 exe 目录的原因。
+- **`/api/update/apply` 会结束进程**：起完 updater 后后台线程 `os._exit(0)`（不是 `sys.exit`），uvicorn 的关闭钩子不会跑。调用前已经确认没有采集 / 填充任务在跑。
 
 ## 测试方式
 

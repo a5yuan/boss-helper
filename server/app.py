@@ -8,6 +8,9 @@ import os
 import pathlib
 import pkgutil
 import queue
+import subprocess
+import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -21,6 +24,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 import src.adapters
+from src import app_paths
+from src._version import __version__
 from src.adapters.registry import create_adapter
 from src.config import (
     DEFAULT_PLATFORM,
@@ -36,6 +41,7 @@ from src.email.compose import build_draft
 from src.email.guard import check_send
 from src.email.routing import draft_for_job
 from src.email.sender import load_history, record_sent, send_mail
+from src.update import UpdateError, apply_update, check_latest, download
 
 from .session import session
 from .tracer import tracer
@@ -2111,6 +2117,117 @@ def api_email_attachment_remove(body: EmailAttachmentBody):
     deleted = att.remove(current) if current else False
     save_email_settings({cfg_key: ""})
     return {"ok": True, "deleted": deleted, "kind": kind}
+
+
+# ── 一键自动更新（ADR-0014）──────────────────────────────────────────────
+#
+# 检测是同步的（5 秒超时，失败也只是「这次没查到」）；下载 + 换包必须在
+# 后台线程跑：几十 MB 的包 + robocopy 不指望一个 HTTP 请求撑住。前端点完
+# 「立即更新」轮询 /api/update/status 看进度，等状态变成 restarting 就停。
+
+UPDATE_REPO = (os.getenv("BOSS_UPDATE_REPO") or "a5yuan/boss-helper").strip()
+# 启动 updater 后给前端留出收到最后一条响应的窗口，再退出本进程。
+_UPDATE_RESTART_DELAY = 2.0
+
+_update_lock = threading.Lock()
+_update_state: dict = {
+    "running": False,
+    "stage": "idle",   # idle / checking / downloading / applying / restarting / error
+    "done": 0,
+    "total": 0,
+    "version": "",
+    "error": "",
+}
+
+
+def _update_supported() -> tuple[bool, str]:
+    """自动更新只在 Windows 的打包版里可用。
+
+    源码模式没有可替换的 exe；开发机上点「立即更新」只会把整个仓库目录
+    robocopy 掉，必须明确拒绝。
+    """
+    if sys.platform != "win32":
+        return False, "自动更新只支持 Windows"
+    if not app_paths.is_frozen():
+        return False, "源码模式不支持自动更新，请使用打包版"
+    return True, ""
+
+
+@app.get("/api/update/check")
+def api_update_check():
+    """检查 GitHub Releases 最新版本。
+
+    检查失败不抛 500：和 AI 探活一样返回 HTTP 200，用 ``ok`` / ``error``
+    表达「没查成」，界面据此安静地不提示，而不是弹全局错误。
+    """
+    return check_latest(UPDATE_REPO, __version__)
+
+
+@app.post("/api/update/apply")
+def api_update_apply():
+    """下载并准备换包；真正的重启由后台线程在起完 updater 后执行。"""
+    ok, reason = _update_supported()
+    if not ok:
+        return {"ok": False, "error": reason}
+    if session.running or any(
+            state.get("running")
+            for bucket in _ai_fills.values() for state in bucket.values()):
+        return {"ok": False, "error": "任务运行中，先停止再更新"}
+
+    with _update_lock:
+        if _update_state["running"]:
+            return {"ok": False, "error": "更新已在运行"}
+        _update_state.update(running=True, stage="checking", done=0, total=0,
+                             version="", error="")
+
+    threading.Thread(target=_run_update, name="auto-update", daemon=True).start()
+    return {"ok": True}
+
+
+@app.get("/api/update/status")
+def api_update_status():
+    """更新进度快照。前端在下载期间轮询这个接口。"""
+    return dict(_update_state)
+
+
+def _run_update() -> None:
+    """后台线程：复查版本 → 下载校验 → 生成 updater → 退出主进程。
+
+    这里不信任前端传回来的 URL / 哈希：自己重新查一次 Release，避免把
+    客户端输入直接当下载源。失败只改状态并留 tracer，不退出应用。
+    """
+    try:
+        info = check_latest(UPDATE_REPO, __version__)
+        if not info.get("has_update"):
+            raise UpdateError(info.get("error") or "已经是最新版本")
+        sha = info.get("sha256") or ""
+        if not sha:
+            raise UpdateError("发布缺少 SHA256，无法校验，已停止自动更新")
+        version = info.get("latest_version") or "unknown"
+        _update_state.update(stage="downloading", version=version)
+
+        zip_path = os.path.join(tempfile.gettempdir(), f"boss-helper-{version}.zip")
+
+        def _progress(done: int, total: int) -> None:
+            _update_state["done"] = int(done)
+            _update_state["total"] = int(total)
+
+        download(info["download_url"], zip_path, sha, progress=_progress)
+
+        _update_state.update(stage="applying")
+        updater = apply_update(zip_path, app_paths.exe_dir(), process_id=os.getpid())
+        flags = (getattr(subprocess, "DETACHED_PROCESS", 0)
+                 | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+        # 独立进程：父进程退出后它继续等 PID 消失再换文件。
+        subprocess.Popen(["cmd", "/c", updater], close_fds=True, creationflags=flags)
+        _update_state.update(running=False, stage="restarting")
+
+        time.sleep(_UPDATE_RESTART_DELAY)
+        os._exit(0)   # updater 正按 PID 等我们退出，不能被 atexit/清理流程拖住
+    except Exception as exc:  # noqa: BLE001 - 后台线程边界，原因必须留给前端
+        _update_state.update(running=False, stage="error", error=str(exc))
+        tracer.entry("app.py:_run_update", "自动更新失败",
+                     {"error": str(exc)}, scope="error")
 
 
 # 生产模式：托管前端构建产物（webui/dist 复制到 server/static）
