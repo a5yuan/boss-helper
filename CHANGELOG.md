@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- 用户数据搬出 exe 目录（ADR-0014）：新增 `src/app_paths.py` 作为唯一路径入口，打包模式 `config.yaml` / `output/` / `profiles/` / 城市缓存全部落 `%APPDATA%\boss-helper\`，为「替换整个文件夹」的一键自动更新铺路；源码模式仍用项目目录，开发习惯不变。`secrets.dat` / `resumes` / `attachments` 三处各自拼 `APPDATA` 的重复实现收敛到同一函数。首次以打包模式启动且 `%APPDATA%` 下没有数据时，自动复制旧 exe 目录的 `config.yaml` 与 `output/`；profile 动辄 GB，不阻塞启动去拷，只记日志提示重新登录
 - 复核页发送能力（P5-a，ADR-0009）：新增 `src/email/routing.py`，把采集岗位翻译成邮件草稿——按关键词挑简历（标题 3 / 技能 2 / JD 1，平局走默认），简历 `.md` 换同名 `.pdf` 且必须文件存在，**没有 PDF 就判为不可发送，不拿 `.md` 顶替**；`GET /api/email/preview` 带 `file` + `job_id` + `platform` 时返回该岗位真实草稿，缺参数退回示例；`POST /api/email/send` 起后台线程逐封过闸门再发（`min_interval` 默认 60 秒，同步请求撑不住），单封失败不影响整批，`dry_run` 只过闸门；`GET /api/email/status` 查进度，`email-send` 事件走现有 WebSocket 转发；`load_email_config()` 新增 `mailbox_url`（qq / 163 / 126 / gmail 的网页版地址），前端发完信可跳转
 - 邮件发送库层（P4，ADR-0009）：`src/email/guard.py` 发送闸门（收件人永久去重、同域每天 1 封、每日上限 10、最小间隔 60 秒）、`src/email/sender.py` SMTP 发信与 `output/email_sent.jsonl` 发送记录、`python -m src.email check/send/config` 自测入口。SMTP 凭据走三层优先级（环境变量 `BOSS_SMTP_*` > DPAPI 加密的 `secrets.dat` > `config.yaml`），整层取一；失败不自动重试；发送前默认交互确认；附件只带 1 个 PDF；发送记录带 `category`，收件人被服务器拒收（`recipient`）的地址按永久失败拒发，`network` / `unknown` 仍允许重试。本层不发真邮件，也不改前端
 - 邮件草稿生成与复核页预览（P3，ADR-0009）：新增 `src/email/compose.py`，按笔记标题、关键词命中与简历文件名拼中文正文，附件只保留 1 个简历 PDF、视频一律走链接；模板默认值留在代码里（ADR-0007），`GET /api/email/preview` 返回示例草稿，复核页新增「邮件预览」弹窗。只生成不发送，SMTP 留到 P4
