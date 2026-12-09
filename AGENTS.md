@@ -19,6 +19,7 @@
 | 改聊天框输入 / 招呼语写入 | `docs/code-standards.md`（浏览器输入）+ `tests/test_input_policy.py` | 知道只能走 `chat_input.fill_chat_input`、必须失焦，且 lint 会拦 |
 | 改多平台标签栏 / 并行任务 / 每平台参数 | `docs/adr/0013-multi-platform-parallel.md` + `docs/glossary.md`（平台标签 / 运行参数） | 知道标签是「一平台一格」、参数按平台分段、关标签不停别的任务也不清参数 |
 | 改前端界面 / 要验证桌面端真实效果 | `docs/engineering/desktop-ui-verification.md` + `scripts/desktop_shot.py` | 知道无头浏览器测不出 WebView2 的缓存问题，且注入鼠标点不动，必须走 CDP 调试端口 |
+| **跑 GUI 验证 / 截图 / 演示** | 下方「测试数据隔离」 | **必须先设 `BOSS_DATA_DIR` / `BOSS_APPDATA_DIR` 指向独立目录**，绝不能用真实 `%APPDATA%` 里的凭据和配置，否则会泄露到截图、被提交进公开仓库 |
 | 写新代码 / 重构 | `docs/code-standards.md` | 命名、依赖方向、错误处理、验证要求已明确 |
 | 改薪资解析 / 查重 / 投递状态等纯逻辑 | `docs/code-standards.md` + `tests/` | 先跑通现有测试，再补一条能覆盖改动的测试 |
 | 审查代码或 PR | `docs/code-standards.md` + `docs/review-checklist.md` | 能逐条对照，而不是凭感觉 |
@@ -43,6 +44,23 @@
 3. 哪些验证做得太糙
 
 提示词见 `prompts/nightly-review.md`。
+
+## 测试数据隔离（硬约束）
+
+**仓库是公开的**，截图 / 演示 / GUI 验证绝不能碰真实用户数据。
+
+`src/app_paths.py` 提供两个环境变量覆盖，跑任何会读写配置或截图的验证前必须先设：
+
+```bash
+BOSS_DATA_DIR=<临时目录>        # 覆盖 config.yaml / output / profiles / 城市缓存
+BOSS_APPDATA_DIR=<临时目录>     # 覆盖 secrets.dat / 简历 / 附件
+```
+
+不设变量时行为完全不变（回到真实 `%APPDATA%` 和项目目录）。
+
+- 假数据里用 `zhangsan@example.com` / `张三` / `C:/Users/demo/...`，别用真实邮箱和真名。
+- 曾经踩过的坑：agent 用真实配置跑 GUI 验证 → 真实发件邮箱和真名进了截图 → 提交到公开仓库；
+  同时 GUI 写回 `start_params` 把用户 `config.yaml` 的 email / ai 段冲掉了。两件事都发生过。
 
 ## 兜底
 
