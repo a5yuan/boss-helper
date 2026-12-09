@@ -32,6 +32,7 @@ from src.core.browser import StopError
 from src.core.js_loader import load_js
 from src.focus_lock import foreground
 from src.xhs.extract import extract_note
+from src.xhs.recruit import classify
 
 HOME_URL = "https://www.xiaohongshu.com/explore"
 LOGIN_URL = "https://www.xiaohongshu.com/website-login"
@@ -83,6 +84,14 @@ class XhsAdapter:
     supports_experience = False
     # 关键词搜索是唯一路线：关掉会清空 query 停在首页干等 2 分钟
     requires_keyword_search = True
+
+    # 推荐检索词（ADR-0012）：小红书的检索词决定了来的是招聘方还是求职者。
+    # 「Agent开发」搜出来的 28 条里只有 1 条真招聘，其余全是入职日记和面经；
+    # 「Agent 招聘」30 条里 28 条是真招聘。这组词是实测有效的，直接给用户点。
+    suggested_queries = (
+        "Agent 招聘", "AI 岗位招聘", "Agent 内推",
+        "AI 应用开发 招聘", "大模型 招聘",
+    )
 
     def __init__(self, page: Page | None = None, click_timing: dict | None = None):
         self.page = page
@@ -468,6 +477,18 @@ class XhsAdapter:
         except Exception as exc:
             _dt("read_detail", "exception", {"exc_type": type(exc).__name__, "exc": str(exc)})
             return {"error": type(exc).__name__, "message": str(exc)}
+
+    def screen_detail(self, detail: dict) -> dict:
+        """采集闸门：判定这条笔记是不是招聘帖（ADR-0012）。
+
+        采集器在 ``save_job`` 之前调用；返回 ``is_recruiting=False`` 的会被
+        写进 ``rejected_*.json`` 而不是主文件。
+
+        只有小红书需要这一步 —— BOSS / 智联的列表本身就是岗位卡片，
+        不存在「求职者叙事混进岗位流」的问题。基类不声明这个方法，
+        采集器用 ``hasattr`` 探测。
+        """
+        return classify(detail.get("jd", ""), detail.get("title", ""))
 
     def _detail_payload(self, note_id: str, body: str, info: dict) -> dict:
         title = self._titles.get(note_id) or str(info.get("title") or "") or f"笔记 {note_id}"

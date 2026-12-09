@@ -71,6 +71,30 @@ class TestPlatformCatalog(unittest.TestCase):
         # 关掉关键词搜索会让它停在首页干等 2 分钟，必须强制开
         self.assertTrue(xhs["requires_keyword_search"])
 
+    def test_suggested_queries_shipped_for_xhs(self):
+        """推荐检索词要随平台下发（ADR-0012）。
+
+        小红书的检索词直接决定来的是招聘方还是求职者：「Agent开发」28 条里只有
+        1 条真招聘，「Agent 招聘」30 条里 28 条是真招聘。这组词是实测结论，
+        不能让用户自己猜。
+        """
+        result = server_app.api_platforms()
+        xhs = next(p for p in result["platforms"] if p["name"] == "xhs")
+        self.assertIn("suggested_queries", xhs)
+        self.assertGreater(len(xhs["suggested_queries"]), 0)
+        # 每个词都要带「招聘/内推」这类招聘侧措辞，否则搜回来的还是求职帖
+        for q in xhs["suggested_queries"]:
+            self.assertTrue(
+                any(k in q for k in ("招聘", "内推")),
+                f"推荐词「{q}」没有招聘侧措辞，搜回来会是求职者叙事",
+            )
+
+    def test_platforms_without_suggestions_get_empty_list(self):
+        """没有推荐词的平台下发空数组，前端据此不渲染标签行（不是 undefined）。"""
+        result = server_app.api_platforms()
+        for p in result["platforms"]:
+            self.assertIsInstance(p["suggested_queries"], list)
+
     def test_boss_keeps_full_filters_and_optional_keyword(self):
         """BOSS 有手动路线，关键词搜索不能被强制开，筛选项一个都不能少。"""
         result = server_app.api_platforms()

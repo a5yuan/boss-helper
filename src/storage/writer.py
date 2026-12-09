@@ -11,13 +11,16 @@ def _job_area(job):
 
 class OutputWriter:
     """JSON + Markdown 双格式输出"""
-    
+
     def __init__(self, output_dir, tag=None):
         os.makedirs(output_dir, exist_ok=True)
         today = datetime.now().strftime("%Y-%m-%d")
         suffix = f"_{tag}" if tag else ""
         self.json_path = os.path.join(output_dir, f"jobs_{today}{suffix}.json")
         self.md_path = os.path.join(output_dir, f"jobs_{today}{suffix}.md")
+        # 被判定为非招聘帖的笔记单独留痕（ADR-0012）：主文件保持纯净，
+        # 但排除项要能查 —— 调规则时得看见误杀了什么，否则改不动。
+        self.rejected_path = os.path.join(output_dir, f"rejected_{today}{suffix}.json")
         self.all_jobs = self._load_existing()
     
     def _load_existing(self):
@@ -68,6 +71,34 @@ class OutputWriter:
         
         self._append_md(job_data, index)
     
+    def save_rejected(self, job_data, verdict):
+        """记录一条被排除的笔记及其判定理由。
+
+        只追加，不进 ``all_jobs`` —— 主文件（和下游 AI / 复核页）看不见它，
+        但排查误杀时能翻出来。
+        """
+        record = dict(job_data)
+        record["reject_reason"] = verdict.get("reason", "")
+        record["reject_scores"] = {
+            key: verdict.get(key, 0)
+            for key in ("hire_score", "intent_score", "struct_score", "seeker_score")
+        }
+        record["rejected_at"] = datetime.now().isoformat()
+        existing = []
+        if os.path.exists(self.rejected_path):
+            try:
+                with open(self.rejected_path, "r", encoding="utf-8") as f:
+                    existing = json.load(f)
+            except Exception:
+                existing = []
+        existing.append(record)
+        try:
+            with open(self.rejected_path, "w", encoding="utf-8") as f:
+                json.dump(existing, f, ensure_ascii=False, indent=2)
+        except Exception:
+            # 排除记录写失败不能阻断采集 —— 它只是排查用的旁证。
+            pass
+
     def _append_md(self, r, index):
         if not os.path.exists(self.md_path):
             with open(self.md_path, "w", encoding="utf-8") as f:

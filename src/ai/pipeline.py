@@ -213,7 +213,7 @@ def build_plan(source_path: str, limit: int | None = None, min_score: int | None
             old_items = {}
             cached = {}
 
-    # ---- 确定性预筛：线下面试 / 实习岗不走模型 ----
+    # ---- 确定性预筛：线下面试 / 实习岗 / 非招聘帖不走模型 ----
     prefiltered = {}
     for i, job in enumerate(targets):
         hit = check_job(job)
@@ -224,6 +224,32 @@ def build_plan(source_path: str, limit: int | None = None, min_score: int | None
         for i, res in prefiltered.items():
             title = (targets[i].get("title") or "?")[:24]
             log(f"    - {title} | {res['skip_reason']}")
+
+    # ---- 第二道招聘帖闸门（ADR-0012）----
+    # 采集时已经拦过一轮，但存量文件（老版本采的 jobs_*.json）里还有求职者
+    # 叙事。这里再判一次，保证复核页干净 —— 同一条规则，不是两套逻辑。
+    if channel == "email":
+        from src.xhs.recruit import classify
+
+        noise = {}
+        for i, job in enumerate(targets):
+            if i in prefiltered:
+                continue
+            verdict = classify(job.get("jd") or "", job.get("title") or "")
+            if not verdict["is_recruiting"]:
+                noise[i] = {
+                    "verdict": "skip",
+                    "score": 0,
+                    "greeting": "",
+                    "skip_reason": "非招聘帖：" + verdict["reason"],
+                    "excluded_by": "recruit_gate",
+                }
+        if noise:
+            prefiltered.update(noise)
+            log(f"[*] 招聘帖闸门排除 {len(noise)} 条（存量里的求职者叙事）")
+            for i in noise:
+                title = (targets[i].get("title") or "?")[:24]
+                log(f"    - {title} | {noise[i]['skip_reason']}")
 
     # ---- 逐条定简历，决定哪些要重新分析 ----
     picked = {}

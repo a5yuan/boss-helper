@@ -27,6 +27,11 @@ const caps = computed(() => {
   };
 });
 
+// 推荐检索词由后端下发（各平台自己声明），前端只负责渲染成可点的标签
+const suggestedQueries = computed(
+  () => engine.platforms.find((x) => x.name === engine.params.site)?.suggested_queries ?? []
+);
+
 function onPlatformChange(v: string) {
   engine.selectPlatform(v);
   const p = engine.platforms.find((x) => x.name === v);
@@ -320,6 +325,24 @@ async function confirmReset() {
         :class="{ 'input-error': !engine.params.query.trim() }"
         :disabled="engine.selectedRunning"
       />
+      <!-- 推荐检索词：小红书这类笔记平台，检索词直接决定来的是招聘方还是求职者。
+           「Agent开发」搜出来的几乎全是入职日记和面经，点一下换成「Agent 招聘」。 -->
+      <div v-if="suggestedQueries.length" class="mt-2">
+        <p class="text-[11px] text-fg-subtle mb-1.5">推荐检索词（实测招来的多是招聘帖）</p>
+        <div class="flex flex-wrap gap-1.5">
+          <button
+            v-for="q in suggestedQueries"
+            :key="q"
+            type="button"
+            class="chip"
+            :class="{ 'chip-active': engine.params.query === q }"
+            :disabled="engine.selectedRunning"
+            @click="engine.params.query = q"
+          >
+            {{ q }}
+          </button>
+        </div>
+      </div>
       <p class="text-[11px] text-fg-subtle mt-1">必填，提交后自动跳转到对应搜索结果页</p>
     </div>
 
@@ -572,5 +595,31 @@ async function confirmReset() {
 :deep(.gmulti-select__panel) {
   right: 0;
   max-width: none;
+}
+
+/* 推荐检索词标签：点了直接填进搜索框，不自动开跑 */
+.chip {
+  font-size: 11px;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-raised, transparent);
+  color: var(--fg-subtle);
+  cursor: pointer;
+  transition: all 0.12s ease;
+  white-space: nowrap;
+}
+.chip:hover:not(:disabled) {
+  border-color: var(--primary);
+  color: var(--fg);
+}
+.chip:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.chip-active {
+  background: var(--primary);
+  border-color: transparent;
+  color: var(--primary-foreground, #fff);
 }
 </style>

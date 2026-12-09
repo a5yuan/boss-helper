@@ -238,8 +238,11 @@ class TestPipelineRecordsChannel(_TempPrompts):
                     "熟悉 Python / FastAPI / 向量库，负责过知识库问答的量产落地。")
         self.jobs = os.path.join(self.tmp.name, "jobs_2026-12-08_xhs.json")
         with open(self.jobs, "w", encoding="utf-8") as f:
-            json.dump([{"encrypt_job_id": "n1", "title": "找后端",
-                        "jd": "做 Agent 与 RAG"}], f, ensure_ascii=False)
+            # 夹具必须是招聘帖形态：pipeline 的招聘帖闸门（ADR-0012）会先判一次，
+            # 非招聘帖根本走不到模型，calls 为空 —— 那是闸门生效，不是渠道错了。
+            json.dump([{"encrypt_job_id": "n1", "title": "招后端工程师",
+                        "jd": "岗位职责：做 Agent 与 RAG。简历发至 hr@foo.com"}],
+                      f, ensure_ascii=False)
         cfg = {"base_url": "http://llm.invalid/v1", "model": "auto/x", "api_key": "k",
                "timeout": 30, "temperature": 0.3, "concurrency": 1, "min_score": 60,
                "resumes": [], "default_resume": "", "resume_path": ""}
@@ -271,6 +274,63 @@ class TestPipelineRecordsChannel(_TempPrompts):
             plan = self.build_plan(self.jobs, resume_path=self.resume)
         self.assertEqual(plan["channel"], "email")
         self.assertEqual(plan["prompt_hash"], prompts.prompt_fingerprint("email"))
+
+
+class TestRecruitGateInPipeline(_TempPrompts):
+    """存量文件里的求职者叙事要在 AI 阶段再拦一次（ADR-0012 第二道闸）。"""
+
+    def setUp(self):
+        super().setUp()
+        from src.ai.pipeline import build_plan
+
+        self.build_plan = build_plan
+        self.resume = os.path.join(self.tmp.name, "resume.md")
+        with open(self.resume, "w", encoding="utf-8") as f:
+            f.write("# 吴某某\n\n八年后端，做过 RAG 检索与 Agent 编排，熟悉 Python / FastAPI，"
+                    "负责过知识库问答的量产落地，也写过 Tool Calling 循环。")
+        cfg = {"base_url": "http://llm.invalid/v1", "model": "auto/x", "api_key": "k",
+               "timeout": 30, "temperature": 0.3, "concurrency": 1, "min_score": 60,
+               "resumes": [], "default_resume": "", "resume_path": ""}
+        _PipelineFakeClient.calls = []
+        for target, kwargs in (
+            ("src.ai.pipeline.load_ai_config", {"return_value": dict(cfg)}),
+            ("src.ai.pipeline.LLMClient", {"new": _PipelineFakeClient}),
+            ("src.ai.pipeline.platform_of_output_file", {"return_value": "xhs"}),
+            ("src.storage.events.record", {"return_value": None}),
+        ):
+            patcher = mock.patch(target, **kwargs)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _write_jobs(self, jobs):
+        path = os.path.join(self.tmp.name, "jobs_2026-12-09_Agent.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(jobs, f, ensure_ascii=False)
+        return path
+
+    def test_seeker_note_is_skipped_without_calling_model(self):
+        path = self._write_jobs([{
+            "encrypt_job_id": "n1",
+            "title": "Agent开发入职第一天😭幻想直接打碎",
+            "jd": "8:50 坐到工位，mentor 扔来一份飞书文档：搭一个客服 Agent。",
+        }])
+        plan = self.build_plan(path, resume_path=self.resume)
+        item = plan["items"][0]
+        self.assertEqual(item["status"], "skip")
+        self.assertIn("非招聘帖", item["skip_reason"])
+        self.assertEqual(item["excluded_by"], "recruit_gate")
+        # 关键：没有调模型。省一次调用，也避免模型把吐槽帖判成 apply。
+        self.assertEqual(_PipelineFakeClient.calls, [])
+
+    def test_recruiting_note_still_goes_to_model(self):
+        path = self._write_jobs([{
+            "encrypt_job_id": "n1",
+            "title": "招 Agent 工程师",
+            "jd": "岗位职责：负责 Agent 平台开发。简历发至 hr@foo.com",
+        }])
+        plan = self.build_plan(path, resume_path=self.resume)
+        self.assertEqual(len(_PipelineFakeClient.calls), 1)
+        self.assertEqual(plan["items"][0]["status"], "planned")
 
 
 if __name__ == "__main__":

@@ -135,6 +135,9 @@ def platform_catalog() -> list[dict]:
         # 能力声明随平台一起下发，前端据此决定显示哪些筛选框
         for cap, fallback in defaults.items():
             entry[cap] = bool(getattr(adapter, cap, fallback))
+        # 推荐检索词（ADR-0012）：检索词直接决定来的是招聘方还是求职者，
+        # 把实测有效的词下发，前端渲染成可点的标签。没有就不下发空数组。
+        entry["suggested_queries"] = list(getattr(adapter, "suggested_queries", ()) or ())
         _platform_cache.append(entry)
     return _platform_cache
 

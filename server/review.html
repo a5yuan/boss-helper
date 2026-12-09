@@ -42,6 +42,9 @@
   .b-skipped{background:#2a2f38;color:#8b95a5}
   .b-applied{background:#15331f;color:#56d364}
   .b-reply{background:#1d3a4d;color:#5bc8f5}
+  /* 投递路径角标（ADR-0012）：email 以外的招聘帖要人工补联系方式 */
+  .b-dm{background:#2b2a16;color:#d4b64a}
+  .b-need{background:#3a2216;color:#e0925a}
   .no-id{color:var(--bad);font-size:11px}
   #detail{overflow-y:auto;padding:20px 26px}
   .d-title{font-size:19px;font-weight:700;margin:0 0 4px}
@@ -217,12 +220,35 @@ function renderList() {
     const label = { new: '待看', shortlisted: '收藏', applied: '已投', skipped: '跳过' }[st];
     return `<div class="item ${i === state.idx ? 'sel' : ''}" data-i="${i}">
       <div class="r1"><span class="t">${esc(j.title || '(无标题)')}</span><span class="sal">${esc(j.salary || '')}</span></div>
-      <div class="r2"><span class="badge b-${st}">${label}</span>${replyBadge(j)}${esc(j.company || '')} · ${esc(j.location || '')}${sid ? '' : ' <span class="no-id">无ID</span>'}${ai.items[keyOf(j)] ? ` <span class="ai-mini">AI ${ai.items[keyOf(j)].score}</span>` : ''}</div>
+      <div class="r2"><span class="badge b-${st}">${label}</span>${contactBadge(j)}${replyBadge(j)}${esc(j.company || '')} · ${esc(j.location || '')}${sid ? '' : ' <span class="no-id">无ID</span>'}${ai.items[keyOf(j)] ? ` <span class="ai-mini">AI ${ai.items[keyOf(j)].score}</span>` : ''}</div>
     </div>`;
   }).join('');
   el.querySelectorAll('.item').forEach(n => n.onclick = () => { state.idx = +n.dataset.i; render(); });
   const sel = el.querySelector('.item.sel');
   if (sel) sel.scrollIntoView({ block: 'nearest' });
+}
+
+// 投递路径角标（ADR-0012）：小红书招聘帖不都带邮箱，没邮箱的要么站内联系，
+// 要么得自己去找 —— 标出来，用户才知道这条能不能一键发。
+function contactBadge(j) {
+  const tier = j.contact_tier;
+  if (tier === 'dm') return ' <span class="badge b-dm" title="正文只写了私信/评论区，需站内联系">站内联系</span>';
+  if (tier === 'none' || j.needs_contact) {
+    return ' <span class="badge b-need" title="正文里没有联系方式（通常在图里），需手动找">⚠ 无联系方式</span>';
+  }
+  return '';
+}
+
+// 详情页的投递路径提示（ADR-0012）：说明这条为什么不能一键群发、该怎么联系
+function contactNotice(j) {
+  const tier = j.contact_tier;
+  if (tier === 'dm') {
+    return '<div class="hint" style="color:#d4b64a">💬 这条笔记只写了私信/评论区，没有邮箱，需要站内联系作者。</div>';
+  }
+  if (tier === 'none' || j.needs_contact) {
+    return '<div class="hint" style="color:#e0925a">⚠ 正文里没有投递方式（通常截图在图片里），需要手动找联系方式后才能投递。</div>';
+  }
+  return '';
 }
 
 // HR 回复角标：有回复就在列表里直接标出来，不用点开看
@@ -266,6 +292,7 @@ function renderDetail() {
       ${esc(j.company || '')} ${esc(j.company_stage || '')} ${esc(j.company_scale || '')}
     </div>
     <div class="chips">${chips(j.skills)}${chips(j.welfare)}</div>
+    ${contactNotice(j)}
     ${aiBox}
     <div class="sect"><h3>职位描述</h3><pre>${esc(j.jd || '（未采集到 JD）')}</pre></div>
     ${j.company_intro ? `<div class="sect"><h3>公司简介</h3><pre>${esc(j.company_intro)}</pre></div>` : ''}

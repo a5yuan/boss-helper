@@ -21,6 +21,11 @@ export interface PlatformInfo {
   supports_experience?: boolean;
   /** 关键词搜索是唯一路线（小红书），关掉会停在首页干等 */
   requires_keyword_search?: boolean;
+  /**
+   * 推荐检索词（ADR-0012）：小红书这类笔记平台，检索词直接决定来的是招聘方
+   * 还是求职者。后端下发实测有效的词，前端渲染成可点的标签。
+   */
+  suggested_queries?: string[];
 }
 
 export interface StartParams {
