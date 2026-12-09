@@ -17,11 +17,11 @@ block_cipher = None
 
 # ============================================================================
 # 版本号（与 src/__version__.py 保持一致）
-# 改完记得：同步更新 src/__version__.py + git tag v{VERSION}
+# 改完记得：同步更新 src/_version.py + git tag v{VERSION}
 # ============================================================================
 APP_NAME = "BOSS直聘助手"
 APP_EXE_NAME = "BOSS直聘助手"
-VERSION = "0.1.0"
+VERSION = "0.2.2"
 COMPANY = "BOSS Helper"
 COPYRIGHT = "Internal Use Only"
 DESCRIPTION = "BOSS 直聘岗位信息整理与助手工具"
@@ -40,8 +40,8 @@ try:
         )
     VERSION_RESOURCE = VSVersionInfo(
         ffi=FixedFileInfo(
-            filevers=(0, 1, 0, 0),     # 文件版本 0.1.0.0
-            prodvers=(0, 1, 0, 0),     # 产品版本 0.1.0.0
+            filevers=(0, 2, 2, 0),     # 文件版本 0.2.2.0
+            prodvers=(0, 2, 2, 0),     # 产品版本 0.2.2.0
             mask=0x3F,                 # 标准权限位
             flags=0x0,
             OS=0x40004,                # Win32 NT
@@ -111,6 +111,8 @@ a = Analysis(
     datas=[
         # 静态资源
         *STATIC_FILES,
+        # 城市映射缓存（读不到会回退内置 COMMON_CITIES，不致命但带上）
+        (str(PROJECT_ROOT / "data"), "data"),
         # src/ 业务代码
         (str(SRC_DIR), "src"),
         # server/ 代码
