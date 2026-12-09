@@ -249,18 +249,19 @@ class TestRealDpapi(StoreCase):
 
 
 class TestStdlibOnly(unittest.TestCase):
-    def test_module_imports_only_stdlib(self):
-        """这层不许依赖 requests / src.ai / server（docs/subsystems/ai-credentials.md）。"""
+    def test_module_imports_only_stdlib_and_app_paths(self):
+        """这层不许依赖 requests / src.ai / server；src.app_paths 是纯标准库叶子。"""
         import ast
         with open(secrets_store.__file__, "r", encoding="utf-8") as f:
             source = f.read()
         names = set()
         for node in ast.walk(ast.parse(source)):
             if isinstance(node, ast.Import):
-                names.update(alias.name.split(".")[0] for alias in node.names)
+                names.update(alias.name for alias in node.names)
             elif isinstance(node, ast.ImportFrom) and node.module:
-                names.add(node.module.split(".")[0])
-        self.assertLessEqual(names, {"ctypes", "json", "os", "sys", "tempfile"})
+                names.add(node.module)
+        self.assertLessEqual(names, {"ctypes", "json", "os", "sys", "tempfile",
+                                     "src.app_paths"})
 
 
 if __name__ == "__main__":

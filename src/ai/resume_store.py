@@ -15,6 +15,7 @@ import re
 import shutil
 
 from src.ai.resume import MAX_RESUME_CHARS
+from src.app_paths import app_data_dir
 
 # 少于这个字数就认定「没抽到可用文本」（扫描件 / 图片型 PDF），让用户手填
 MIN_USABLE_CHARS = 200
@@ -26,8 +27,7 @@ class ResumeStoreError(ValueError):
 
 def resumes_dir() -> str:
     """用户级简历目录，跟 secrets / attachments 同级，不污染项目目录。"""
-    appdata = os.environ.get("APPDATA") or os.path.expanduser("~")
-    return os.path.join(appdata, "boss-helper", "resumes")
+    return os.path.join(app_data_dir(), "resumes")
 
 
 # PDF 里中文字之间常被插进空格（「张 三」），是字符逐个定位留的痕。

@@ -11,14 +11,16 @@
 **解不开 / 文件坏了 / JSON 坏了都等于「没配」**：``load_secrets()`` 一律返回
 ``{}``，不把 DPAPI 的错误码抛给调用方（ADR-0005、docs/subsystems/ai-credentials.md）。
 
-只依赖标准库。不 import requests / src.ai / server —— 测试连接是 server 的事，
-这一层只管存取。
+只依赖标准库与 :mod:`src.app_paths`（同样是纯标准库叶子）。不 import
+requests / src.ai / server —— 测试连接是 server 的事，这一层只管存取。
 """
 import ctypes
 import json
 import os
 import sys
 import tempfile
+
+from src.app_paths import app_data_dir
 
 # 不弹任何 UI：后台进程弹窗会卡住，失败时直接返回错误码由调用方处理
 CRYPTPROTECT_UI_FORBIDDEN = 0x01
@@ -120,17 +122,9 @@ def _unprotect(blob: bytes) -> bytes:
         kernel32.LocalFree(blob_out.pbData)
 
 
-def _secrets_dir() -> str:
-    """存储目录。``%APPDATA%`` 在精简系统上可能没定义，那时回退 ``~/.config``。"""
-    appdata = (os.environ.get("APPDATA") or "").strip()
-    if appdata:
-        return os.path.join(appdata, "boss-helper")
-    return os.path.join(os.path.expanduser("~"), ".config", "boss-helper")
-
-
 def secrets_path() -> str:
     """``secrets.dat`` 的完整路径。每次调用现算，测试可改 APPDATA 或替换本函数。"""
-    return os.path.join(_secrets_dir(), "secrets.dat")
+    return os.path.join(app_data_dir(), "secrets.dat")
 
 
 def last_error() -> str:

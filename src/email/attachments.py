@@ -13,6 +13,7 @@ import os
 import shutil
 from pathlib import Path
 
+from src.app_paths import app_data_dir
 from src.email.limits import IMAGE_EXTS, IMAGE_MAX_BYTES, VIDEO_EXTS, VIDEO_MAX_BYTES
 
 # 两个槽位语义不同：视频进附件，图内嵌正文。不能混成一个列表。
@@ -30,8 +31,7 @@ class AttachmentError(ValueError):
 
 def attachments_dir() -> str:
     """用户级附件目录。跟 secrets.dat 同级，不污染项目目录。"""
-    appdata = os.environ.get("APPDATA") or os.path.expanduser("~")
-    return os.path.join(appdata, "boss-helper", "attachments")
+    return os.path.join(app_data_dir(), "attachments")
 
 
 def _ext(path: str) -> str:
