@@ -127,24 +127,49 @@ def focus_existing_window(title_hints: tuple[str, ...] = WINDOW_TITLE_HINTS) -> 
 
 
 def _force_foreground(user32, hwnd: int) -> None:
-    """把窗口抢到前台。后台进程直接 SetForegroundWindow 常被系统忽略，
-    先 AttachThreadInput 到当前前台线程再设置。"""
+    """把窗口抢到前台。
+
+    后台进程直接 SetForegroundWindow 常被系统的前台锁静默忽略。依次尝试
+    AttachThreadInput、模拟 ALT 键解锁，最后用 Alt-Tab 同款的
+    SwitchToThisWindow 兜底。
+    """
+    VK_MENU = 0x12
+    KEYEVENTF_KEYUP = 0x0002
+
+    user32.keybd_event.argtypes = [wintypes.BYTE, wintypes.BYTE, wintypes.DWORD,
+                                   ctypes.c_size_t]
+    user32.SwitchToThisWindow.argtypes = [wintypes.HWND, wintypes.BOOL]
     kernel32 = ctypes.WinDLL("kernel32")
     kernel32.GetCurrentThreadId.restype = wintypes.DWORD
 
-    foreground = user32.GetForegroundWindow()
-    if foreground and foreground != hwnd:
-        foreground_thread = user32.GetWindowThreadProcessId(foreground, None)
-        current_thread = kernel32.GetCurrentThreadId()
-        if foreground_thread and foreground_thread != current_thread:
-            user32.AttachThreadInput(current_thread, foreground_thread, True)
-            try:
-                user32.SetForegroundWindow(hwnd)
-                user32.BringWindowToTop(hwnd)
-            finally:
-                user32.AttachThreadInput(current_thread, foreground_thread, False)
-    else:
+    def _attach_and_set() -> None:
+        foreground = user32.GetForegroundWindow()
+        if foreground and foreground != hwnd:
+            foreground_thread = user32.GetWindowThreadProcessId(foreground, None)
+            current_thread = kernel32.GetCurrentThreadId()
+            if foreground_thread and foreground_thread != current_thread:
+                user32.AttachThreadInput(current_thread, foreground_thread, True)
+                try:
+                    user32.SetForegroundWindow(hwnd)
+                    user32.BringWindowToTop(hwnd)
+                finally:
+                    user32.AttachThreadInput(current_thread, foreground_thread, False)
+                return
         user32.SetForegroundWindow(hwnd)
+        user32.BringWindowToTop(hwnd)
+
+    _attach_and_set()
+
+    if user32.GetForegroundWindow() != hwnd:
+        # 敲一下 ALT 解开前台锁，再抢一次
+        user32.keybd_event(VK_MENU, 0, 0, 0)
+        try:
+            _attach_and_set()
+        finally:
+            user32.keybd_event(VK_MENU, 0, KEYEVENTF_KEYUP, 0)
+
+    if user32.GetForegroundWindow() != hwnd:
+        user32.SwitchToThisWindow(hwnd, True)
 
     # 抢前台失败时至少让任务栏闪一下，用户能注意到
     user32.FlashWindow(hwnd, True)
