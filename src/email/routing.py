@@ -26,12 +26,19 @@ def _as_list(value) -> list:
     return list(value) if isinstance(value, list) else []
 
 
+# 能换出同名 PDF 的文本简历后缀。上传 PDF 会自动生成 .txt 与 .pdf 一对。
+TEXT_RESUME_EXTS = (".md", ".markdown", ".txt")
+
+
 def pdf_for_entry(entry: dict) -> str:
     """简历条目对应的 PDF 路径；找不到返回空串。
 
     - ``.pdf`` 且文件存在 → 原路径
-    - ``.md`` → 同名 ``.pdf`` 且文件存在 → 该路径
-    - 其它扩展名 / 文件不存在 → 空串（不回落到 ``.md``）
+    - 文本类（``.md`` / ``.markdown`` / ``.txt``）→ 同名 ``.pdf`` 且文件存在 → 该路径
+    - 其它扩展名 / 文件不存在 → 空串（不回落到文本文件）
+
+    ``.txt`` 是「上传 PDF 自动抽文本」产生的（``src/ai/resume_store.py``）：
+    两个文件同名不同后缀放在同一目录，所以这里按后缀换一下就能找到附件。
     """
     entry = entry if isinstance(entry, dict) else {}
     path = _text(entry.get("path"))
@@ -40,7 +47,7 @@ def pdf_for_entry(entry: dict) -> str:
     ext = os.path.splitext(path)[1].lower()
     if ext == ".pdf":
         candidate = path
-    elif ext == ".md":
+    elif ext in TEXT_RESUME_EXTS:
         candidate = os.path.splitext(path)[0] + ".pdf"
     else:
         return ""

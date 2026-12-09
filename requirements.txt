@@ -16,5 +16,8 @@ pyyaml>=6.0
 packaging>=22.0
 tracelink
 
+# 简历 PDF 提取文字（上传 PDF 后给 AI 当简历正文用）
+pypdf>=4.0
+
 # ========== 打包依赖（仅开发/打包时需要）==========
 # pip install pyinstaller

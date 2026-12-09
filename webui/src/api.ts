@@ -492,3 +492,24 @@ export const emailApi = {
       body: JSON.stringify({ kind }),
     }),
 };
+
+/** 上传简历 PDF：后端复制进简历目录并抽文本（ADR-0010 的延伸）。 */
+export interface ResumeUploadResult {
+  ok: boolean;
+  cancelled?: boolean;
+  error?: string;
+  entry?: { label: string; path: string; keywords: string[] };
+  needs_text?: boolean;
+  chars?: number;
+}
+
+export const resumeApi = {
+  upload: () =>
+    jsonFetchWithReason<ResumeUploadResult>("/api/ai/resume/upload", { method: "POST" }),
+
+  saveText: (path: string, text: string) =>
+    jsonFetchWithReason<{ ok: boolean; chars?: number; error?: string }>(
+      "/api/ai/resume/text",
+      { method: "POST", body: JSON.stringify({ path, text }) },
+    ),
+};

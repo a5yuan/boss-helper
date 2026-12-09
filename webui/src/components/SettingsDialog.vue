@@ -14,6 +14,7 @@
 import { computed, nextTick, ref, watch } from "vue";
 import { GlassDialog, GlassSelect, GlassCheckbox, GlassTag } from "@/ui";
 import EmailSettingsPanel from "@/components/EmailSettingsPanel.vue";
+import { resumeApi } from "@/api";
 import {
   api,
   AiValidationError,
@@ -352,6 +353,66 @@ function applyResumes(res: AiResumesResult) {
   }));
   const idx = rows.findIndex((r) => r.is_default);
   resumeDefaultIndex.value = idx >= 0 ? idx : rows.length ? 0 : -1;
+}
+
+/**
+ * 上传 PDF 简历：后端会复制进用户目录、抽文本，并自动加进简历库。
+ * 抽不出文本（扫描件）不是失败 —— 附件能发但 AI 读不到内容，
+ * 属于半坏状态，必须明确告诉用户去补一段文本。
+ */
+// 扫描件 PDF 抽不出文字时的兜底：按 path 记住正在编辑哪一行、草稿是什么
+const editingResumeText = ref("");
+const resumeTextDraft = ref("");
+
+function beginResumeText(path: string) {
+  editingResumeText.value = path;
+  resumeTextDraft.value = "";
+}
+
+async function saveResumeText(path: string) {
+  const text = resumeTextDraft.value.trim();
+  if (!text) {
+    pickError.value = "简历内容还是空的";
+    return;
+  }
+  try {
+    const res = await resumeApi.saveText(path, text);
+    if (!res.ok) {
+      pickError.value = res.error || "保存失败";
+      return;
+    }
+    editingResumeText.value = "";
+    resumeTextDraft.value = "";
+    await loadResumes();
+    resumesHint.value = `已保存，${res.chars} 字`;
+  } catch (e) {
+    pickError.value = (e as Error)?.message || "保存失败";
+  }
+}
+
+async function uploadResumePdf() {
+  pickError.value = "";
+  resumesHint.value = "";
+  picking.value = true;
+  try {
+    const res = await resumeApi.upload();
+    if (res.cancelled) return;
+    if (!res.ok) {
+      pickError.value = res.error || "上传失败";
+      return;
+    }
+    await loadResumes();
+    if (res.needs_text) {
+      pickError.value =
+        `PDF 里抽不到文字（${res.chars ?? 0} 字），附件能发但 AI 读不到简历内容。请把简历内容粘贴进来。`;
+    } else {
+      resumesHint.value = `已上传，自动提取 ${res.chars} 字`;
+    }
+  } catch (e) {
+    pickError.value = (e as Error)?.message || "上传失败";
+  } finally {
+    picking.value = false;
+  }
 }
 
 async function loadResumes() {
@@ -793,13 +854,13 @@ function close() {
       <section v-show="activeTab === 'resume'" class="space-y-2">
         <div class="flex items-baseline justify-between gap-2">
           <h3 class="text-sm font-semibold text-fg">简历</h3>
-          <span class="text-[11px] text-fg-subtle">按关键词选参考简历，只存路径不复制文件</span>
+          <span class="text-[11px] text-fg-subtle">按关键词选参考简历；上传 PDF 会复制进用户目录并自动提取文字</span>
         </div>
 
         <p v-if="resumesLoadError" class="text-xs text-rose-500">{{ resumesLoadError }}</p>
         <p v-else-if="resumesLoading" class="text-xs text-fg-subtle">读取中…</p>
         <p v-else-if="!resumeRows.length" class="text-xs text-fg-subtle">
-          还没有简历，点「添加简历」挑一个 .md 文件
+          还没有简历。传一份 PDF 最省事（会自动提取文字），也可以「添加简历」挑一个 .md 文件。
         </p>
 
         <div
@@ -846,9 +907,43 @@ function close() {
           >
             {{ pathLabel(row.path) }}
           </p>
-          <p v-if="!row.exists" class="text-[11px] text-rose-500">
-            文件不存在，请重新选择
-          </p>
+          <div v-if="!row.exists" class="space-y-1.5">
+            <p class="text-[11px] text-rose-500">
+              AI 读不到简历内容（这份文件不存在，或上传的 PDF 没有可提取的文字）
+            </p>
+            <button
+              v-if="editingResumeText !== row.path"
+              type="button"
+              class="text-[11px] text-fg-subtle hover:text-fg underline decoration-dotted"
+              @click="beginResumeText(row.path)"
+            >
+              粘贴简历文本
+            </button>
+            <div v-else class="space-y-1.5">
+              <textarea
+                v-model="resumeTextDraft"
+                rows="6"
+                class="input text-xs"
+                placeholder="把简历正文粘进来（AI 用它评分、写开场段）"
+              ></textarea>
+              <div class="flex items-center gap-2">
+                <button
+                  type="button"
+                  class="btn-primary !py-1 !px-3 text-[11px]"
+                  @click="saveResumeText(row.path)"
+                >
+                  保存文本
+                </button>
+                <button
+                  type="button"
+                  class="text-[11px] text-fg-subtle hover:text-fg"
+                  @click="editingResumeText = ''"
+                >
+                  取消
+                </button>
+              </div>
+            </div>
+          </div>
 
           <input
             v-model="row.keywordsText"
@@ -873,6 +968,15 @@ function close() {
               aria-hidden="true"
             ></span>
             {{ picking ? "等待选择…" : "+ 添加简历" }}
+          </button>
+          <button
+            type="button"
+            class="btn-ghost !py-1.5 !px-3 text-xs"
+            :disabled="resumesLoading || resumesSaving || picking"
+            title="上传 PDF：自动复制进用户目录并提取文本，AI 和邮件都能用"
+            @click="uploadResumePdf"
+          >
+            上传 PDF
           </button>
           <span v-if="resumesHint" class="text-[11px] text-fg-subtle">{{ resumesHint }}</span>
           <span v-if="pickError" class="text-[11px] text-rose-500">{{ pickError }}</span>

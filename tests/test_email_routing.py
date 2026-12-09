@@ -27,6 +27,16 @@ class TestPdfForEntry(unittest.TestCase):
         md = _write(os.path.join(self.dir, "resume.md"), "# 简历")
         self.assertEqual(pdf_for_entry({"path": md}), "")
 
+    def test_txt_with_sibling_pdf_returns_pdf(self):
+        """上传 PDF 自动抽出来的 .txt 也要能换出附件，否则草稿生成不了。"""
+        txt = _write(os.path.join(self.dir, "resume.txt"), "张三 简历")
+        pdf = _write(os.path.join(self.dir, "resume.pdf"), "%PDF-1.4")
+        self.assertEqual(pdf_for_entry({"path": txt}), pdf)
+
+    def test_txt_without_sibling_pdf_returns_empty(self):
+        txt = _write(os.path.join(self.dir, "resume.txt"), "张三 简历")
+        self.assertEqual(pdf_for_entry({"path": txt}), "")
+
     def test_existing_pdf_returns_itself(self):
         pdf = _write(os.path.join(self.dir, "resume.pdf"), "%PDF-1.4")
         self.assertEqual(pdf_for_entry({"path": pdf}), pdf)

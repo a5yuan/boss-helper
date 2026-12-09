@@ -1147,6 +1147,64 @@ def _resume_rows(ai_cfg: dict) -> tuple[list, str]:
     return rows, default
 
 
+class ResumeUploadResult(BaseModel):
+    ok: bool = True
+    cancelled: bool = False
+    error: str = ""
+    entry: dict | None = None
+    needs_text: bool = False
+    chars: int = 0
+
+
+class ResumeTextBody(BaseModel):
+    path: str = ""
+    text: str = ""
+
+
+@app.post("/api/ai/resume/upload")
+def api_ai_resume_upload():
+    """上传简历 PDF：复制进简历目录、抽文本，并加进简历库。
+
+    抽不出文本（扫描件）不报错，``needs_text: true`` 让界面提示用户手填 ——
+    附件能发、AI 评分却拿不到简历内容，那是半坏状态，必须明确告知。
+    """
+    from src.ai import resume_store
+    from src.config import save_ai_resumes
+
+    path = _pick_file("选择简历 PDF", "PDF|*.pdf|所有文件|*.*")
+    if not path:
+        return ResumeUploadResult(cancelled=True)
+
+    try:
+        stored = resume_store.store(path)
+    except resume_store.ResumeStoreError as exc:
+        return ResumeUploadResult(ok=False, error=str(exc))
+
+    rows, default = _resume_rows(_ai_config_snapshot())
+    label = stored["label"]
+    # 同名简历再传一次 = 更新内容，不该在库里堆两条
+    rows = [r for r in rows if str(r.get("label") or "") != label]
+    rows.append({"label": label, "path": stored["path"], "keywords": []})
+    if not save_ai_resumes(rows, default or label):
+        return ResumeUploadResult(ok=False, error="写入简历库失败")
+
+    return ResumeUploadResult(entry={"label": label, "path": stored["path"],
+                                     "keywords": []},
+                              needs_text=stored["needs_text"], chars=stored["chars"])
+
+
+@app.post("/api/ai/resume/text")
+def api_ai_resume_text(body: ResumeTextBody):
+    """手填简历文本（扫描件 PDF 的兜底）。只写到简历目录里的同名 .txt。"""
+    from src.ai import resume_store
+
+    try:
+        out = resume_store.save_text(body.path, body.text)
+    except resume_store.ResumeStoreError as exc:
+        return {"ok": False, "error": str(exc)}
+    return {"ok": True, **out}
+
+
 @app.get("/api/ai/resumes")
 def api_ai_resumes():
     """简历库列表。``exists: false`` 就是路径失效，界面要能看出来。"""
@@ -1785,6 +1843,29 @@ $owner.Close()
 """
 
 
+def _pick_file(title: str, filt: str) -> str:
+    """弹系统文件对话框，返回选中的路径；取消 / 超时 / 失败都返回空串。
+
+    取消不是错误 —— 调用方据此回 ``cancelled: true``，别让界面弹红框。
+    """
+    import subprocess
+    import sys
+
+    if sys.platform != "win32":
+        return ""
+    script = _PICK_FILE_PS.replace("__TITLE__", title).replace("__FILTER__", filt)
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        proc = subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", script],
+                              capture_output=True, timeout=_EMAIL_PICK_TIMEOUT,
+                              creationflags=flags)
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        tracer.entry("app.py:_pick_file", "文件对话框失败",
+                     {"title": title, "error": str(exc)}, scope="error")
+        return ""
+    return parse_pick_resume_output(proc.stdout or b"")
+
+
 class EmailSettingsBody(BaseModel):
     """保存邮件设置。``password`` 为 None = 不改（不是「清空」）。"""
     user: str | None = None
@@ -1955,7 +2036,6 @@ def api_email_attachment_pick(body: EmailAttachmentBody):
 
     取消返回 ``{"cancelled": true}``：那是用户的选择，不是错误。
     """
-    import subprocess
     import sys
 
     from src.email import attachments as att
@@ -1974,20 +2054,7 @@ def api_email_attachment_pick(body: EmailAttachmentBody):
         title = "选择展示截图"
         filt = ("图片|" + ";".join(f"*{e}" for e in limits.IMAGE_EXTS) + "|所有文件|*.*")
 
-    script = _PICK_FILE_PS.replace("__TITLE__", title).replace("__FILTER__", filt)
-    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    try:
-        proc = subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", script],
-                              capture_output=True, timeout=_EMAIL_PICK_TIMEOUT,
-                              creationflags=flags)
-    except subprocess.TimeoutExpired:
-        tracer.entry("app.py:api_email_attachment_pick", "文件对话框超时",
-                     {"kind": kind}, scope="error")
-        return {"cancelled": True}
-    except OSError as exc:
-        return {"ok": False, "error": f"打不开文件对话框：{exc}"}
-
-    path = parse_pick_resume_output(proc.stdout or b"")
+    path = _pick_file(title, filt)
     if not path:
         return {"cancelled": True}
 
