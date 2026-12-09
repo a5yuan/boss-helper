@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `tracking.py` 的 `os.replace` 在 Windows 遇到读句柄占用时不再裸崩：清理临时文件并抛 `TrackingError`，接口返回 `{ok:false,error}`
 - 采集在列表到底且连续无新卡片时不再死循环：连续 2 轮无新岗位触发刷新，最多刷新 2 次后正常结束，进度显示已处理数量
 - 列表到底判定不再空等两次 14 秒：刷新后只等 `RELOAD_WAIT_TIMEOUT`（5s）就比对列表指纹（卡片数 + 首尾 job_id），首尾没变立即结束；有变化继续提取，最多仍刷新 2 次
+- 小红书采集不再把求职者吐槽帖当岗位收（ADR-0012）：采集落盘前加「招聘帖闸门」，按「谁在说话」判（招募动作 + JD 骨架 vs 求职者自述），求职分高且不低于招聘分就判求职帖；排除项写 `rejected_*.json` 带原因和四项分数，不静默丢弃；AI 阶段再兜一次，复用同一条 `classify()`
 
 ### Added
 
@@ -46,7 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `/api/ai/plan`、`/api/ai/screen`、`/api/ai/greeting`、`/api/ai/fill` 接受可选 `platform`，AI 计划按平台读写（`output/{platform}/ai_plan_*.json`）；复核页在非默认平台可用「AI 筛选」「AI 批量填」与招呼语编辑
 - `/api/focus`、`/api/greet` 接受可选 `platform`（请求体）：复核页切到非默认平台后，「定位并沟通」「填招呼语」作用在该平台的浏览器上；不传时仍按岗位记录 / 默认平台。目标平台浏览器未启动时返回「<平台> 尚未启动，先跑一次采集」
 - 平台目录 `GET /api/platforms`：从已注册适配器发现平台名与显示名；`/api/results` 支持 `platform`，`/api/tracking` 读写支持 `platform`
-- 前端多任务视图：按平台分标签、每个任务独立的进度 / 日志 / 确认框；单任务时不显示标签栏，外观与之前一致
+- 前端多任务视图：按平台分标签、每个任务独立的进度 / 日志 / 确认框；标签栏只在多任务时出现，单任务外观不变（**已被下方「标签栏常驻」取代**）
 - 任务注册表（`server/session.py`）：同一平台只允许一个任务，不同平台可以同时采集；`/api/start` 支持 `platform` 别名
 - WebSocket 事件流追加 `task_id`，连接建立时推送所有任务的快照；任务结束后保留 300 秒终态记录供前端收尾
 - 进程级前台锁（`src/focus_lock.py`）：两个平台同时采集时，填招呼语、点「立即沟通」等需要真实窗口焦点的段串行执行；纯 CDP / JS 读取与点击不持锁
@@ -54,6 +55,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - AI 筛选与招呼语管线（`src/ai/`）：按简历给岗位打分、判定投递价值、按 JD 生成招呼语
 - 简历库按岗位方向自动选择（`ai.resumes` + 关键词权重：标题 3 / 技能 2 / JD 1）
 - 复核页集成：「AI 筛选」「AI 批量填」按钮，详情区显示分数/理由/不匹配点与可编辑招呼语
+- 多平台标签栏常驻（ADR-0013）：原来标签栏只在任务数 > 1 时渲染，切到还没任务的平台时整条不出现，BOSS 在跑也看不见。改成一个平台一格、有就显示——格内是完整视图（配置 + 日志 + 结果），点哪格切哪格，**不打断别的任务**；只列「打开过的」平台（存 localStorage），点 `+` 或在下拉框选未打开平台都能加一格；四态状态点（运行中蓝·呼吸 / 已完成绿 / 异常红·扩散环 / 空闲灰），格内带进度数字与失败原因；关运行中标签先确认再停，关标签不清参数，跑完的标签留着
+- 运行参数按平台分段存（`start.boss` / `start.xhs` / `start.zhaopin`）：原来全局一份，两个平台来回切会互相覆盖。旧格式（单段）读到时按最后用的平台迁移一次，不丢已填值
+- 采集与填充的互斥改成按平台判断：`api_ai_fill` 用 `running_for(platform)` 而不是全局 `session.running`，BOSS 采集时小红书可以填充；`_ai_fills` 按平台隔离
+- 任务状态下发 `failed_stage`（`collect` / `screen` / `fill`），异常标签的「重试」只重跑失败的那一段，不重跑已成功的采集
+- 切前台按平台选窗口：`focus_chrome_window` 的窗口标题匹配原来写死 BOSS，小红书在跑也会去抢 BOSS 的窗口。改成按平台传 hints，找不到匹配窗口就不抢（宁可不切前台，也不点到错窗口上）
 - `/api/ai/plan`、`/api/ai/screen`、`/api/ai/greeting`、`/api/ai/fill`、`/api/ai/fill/status`
 - `ai.daily_limit`（默认 0 = 不限）：每日点「立即沟通」的可选上限；已联系过的岗位自动跳过
 - `ai.max_inactive_days`（默认 3）：投前读招聘者活跃状态，超期直接跳过
