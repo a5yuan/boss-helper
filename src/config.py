@@ -2,6 +2,7 @@ import os
 import shutil
 import sys
 
+from src import app_paths
 from src.email.guard import DEFAULT_DAILY_LIMIT, DEFAULT_MIN_INTERVAL
 from src.utils import secrets_store
 
@@ -84,12 +85,13 @@ def _find_edge():
     _dt("_find_edge", "最终检测到的 Edge 路径", {"path": res})
     return res
 
-# 动态判断运行环境是否为打包后的 exe
-if getattr(sys, "frozen", False):
-    EXE_DIR = os.path.dirname(os.path.abspath(sys.executable))
-    CONFIG_PATH = os.path.join(EXE_DIR, "config.yaml")
-else:
-    CONFIG_PATH = os.path.join(PROJECT_DIR, "config.yaml")
+# config.yaml 的位置：源码模式在项目根，打包模式在 `%APPDATA%\boss-helper`。
+CONFIG_PATH = app_paths.config_path()
+
+# 打包模式首次启动：把旧 exe 目录里的用户数据搬进 `%APPDATA%`；源码模式是空操作。
+# 必须早于任何配置读写。profile 太大只留提示，不在这里阻塞启动去拷。
+for _migration_action in app_paths.migrate_legacy_data():
+    _dt("migrate_legacy_data", _migration_action, scope="config")
 
 
 # 未显式指定平台时的默认值（registry.DEFAULT_SITE 从这里取，保持单一来源）
@@ -97,11 +99,11 @@ DEFAULT_PLATFORM = "boss"
 
 
 def _default_output_dir():
-    """开发模式及源码模式默认项目内 output/；打包模式默认可执行文件同级目录的 output/。"""
-    if getattr(sys, "frozen", False):
-        EXE_DIR = os.path.dirname(os.path.abspath(sys.executable))
-        return os.path.join(EXE_DIR, "output")
-    return os.path.join(PROJECT_DIR, "output")
+    """源码模式项目内 output/；打包模式 `%APPDATA%\\boss-helper\\output`。
+
+    打包后必须搬出 exe 目录：自动更新会替换整个文件夹。
+    """
+    return app_paths.default_output_dir()
 
 
 # 上次读配置失败的原因（None = 一切正常）。
@@ -177,7 +179,7 @@ def platform_output_dir(platform: str) -> str:
         platform_output = platform_cfg.get("output_dir", "")
         if platform_output:
             output_dir = (platform_output if os.path.isabs(platform_output)
-                          else os.path.join(PROJECT_DIR, platform_output))
+                          else os.path.join(app_paths.data_root(), platform_output))
     return output_dir
 
 
@@ -231,9 +233,9 @@ def load_config(browser_type="chrome", platform=None):
     output_dir = os.path.join(base_output, platform)
     platform_output = platform_cfg.get("output_dir", "")
     if platform_output:
-        # 绝对路径直接用；相对路径基于项目根目录
+        # 绝对路径直接用；相对路径基于用户数据根目录
         output_dir = (platform_output if os.path.isabs(platform_output)
-                      else os.path.join(PROJECT_DIR, platform_output))
+                      else os.path.join(app_paths.data_root(), platform_output))
     try:
         os.makedirs(output_dir, exist_ok=True)
     except Exception as exc:  # noqa: BLE001
@@ -247,20 +249,20 @@ def load_config(browser_type="chrome", platform=None):
     if explicit_profile:
         profile_dir = explicit_profile
     elif platform == DEFAULT_PLATFORM:
-        profile_dir = os.path.join(PROJECT_DIR, "profiles", legacy_profile_name)
+        profile_dir = os.path.join(app_paths.profiles_root(), legacy_profile_name)
     else:
-        profile_dir = os.path.join(PROJECT_DIR, "profiles", platform, browser_type)
+        profile_dir = os.path.join(app_paths.profiles_root(), platform, browser_type)
 
     platform_port = platform_cfg.get("port_file", "")
     if platform_port:
         port_file = (platform_port if os.path.isabs(platform_port)
-                     else os.path.join(PROJECT_DIR, platform_port))
+                     else os.path.join(app_paths.data_root(), platform_port))
     else:
-        port_file = os.path.join(PROJECT_DIR, f".cdp_port_{platform}_{browser_type}")
+        port_file = app_paths.runtime_file(f".cdp_port_{platform}_{browser_type}")
     port_files = [port_file]
     legacy_tracking = None
     if platform == DEFAULT_PLATFORM:
-        port_files.append(os.path.join(PROJECT_DIR, f".cdp_port_{browser_type}"))
+        port_files.append(app_paths.runtime_file(f".cdp_port_{browser_type}"))
         legacy_tracking = os.path.join(base_output, "tracking.json")
 
     _dt("load_config", "已加载配置", {
@@ -588,9 +590,9 @@ def load_ai_config() -> dict:
         reason = secrets_store.last_error()
         if reason:
             _dt("load_ai_config", "加密存储不可用，已降级", {"reason": reason}, scope="error")
-    resume_path = raw.get("resume_path") or os.path.join(PROJECT_DIR, "resume.md")
+    resume_path = raw.get("resume_path") or os.path.join(app_paths.data_root(), "resume.md")
     if not os.path.isabs(resume_path):
-        resume_path = os.path.join(PROJECT_DIR, resume_path)
+        resume_path = os.path.join(app_paths.data_root(), resume_path)
     return {
         "enabled": bool(raw.get("enabled", False)),
         "provider": layer["provider"],

@@ -12,8 +12,12 @@ GET /wapi/zpCommon/data/city.json 拿到完整「城市名→编码」树。
 import json
 import os
 
-PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-CACHE_PATH = os.path.join(PROJECT_DIR, "data", "city_map.json")
+from src import app_paths
+
+
+def cache_path() -> str:
+    """城市缓存位置：源码模式 `data/city_map.json`，打包模式放 `%APPDATA%`。"""
+    return app_paths.city_cache_path()
 
 # 内置常用城市（label=中文名, value=BOSS 城市编码字符串）。
 # 与中国天气网城市码一致，BOSS 沿用该体系。用户可通过 refresh 拉取完整列表覆盖。
@@ -120,9 +124,10 @@ def _log(fn: str, data: dict) -> None:
 
 def get_cities():
     """返回城市列表：缓存优先，缺失时回退内置常用城市。"""
-    if os.path.exists(CACHE_PATH):
+    path = cache_path()
+    if os.path.exists(path):
         try:
-            with open(CACHE_PATH, "r", encoding="utf-8") as f:
+            with open(path, "r", encoding="utf-8") as f:
                 data = json.load(f)
             if isinstance(data, list) and data:
                 return normalize_cities(data)
@@ -130,18 +135,19 @@ def get_cities():
         except Exception as exc:  # noqa: BLE001
             # 回退到常用城市表时，界面上只是"城市变少了"，没人知道缓存坏了。
             # 这里留痕，同时把坏文件改名，下次刷新会重建，不用用户手动删。
-            _log("get_cities", {"error": f"{type(exc).__name__}: {exc}", "cache": CACHE_PATH})
+            _log("get_cities", {"error": f"{type(exc).__name__}: {exc}", "cache": path})
             try:
-                os.replace(CACHE_PATH, CACHE_PATH + ".bad")
+                os.replace(path, path + ".bad")
             except OSError:
                 pass
     return normalize_cities(COMMON_CITIES)
 
 
 def save_cities(items):
+    path = cache_path()
     try:
-        os.makedirs(os.path.dirname(CACHE_PATH), exist_ok=True)
-        with open(CACHE_PATH, "w", encoding="utf-8") as f:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
             json.dump(items, f, ensure_ascii=False, indent=2)
         return True
     except Exception:
