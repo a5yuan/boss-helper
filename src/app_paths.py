@@ -44,7 +44,12 @@ def app_data_dir() -> str:
 
     ``APPDATA`` 在精简系统上可能没定义，那时回退 ``~/.config/boss-helper``。
     源码模式也用它 —— 密钥、简历这类数据本来就不该落进仓库。
+
+    环境变量 ``BOSS_APPDATA_DIR`` 可整体覆盖（测试/截图用独立目录，不碰真实凭据）。
     """
+    override = (os.environ.get("BOSS_APPDATA_DIR") or "").strip()
+    if override:
+        return override
     appdata = (os.environ.get("APPDATA") or "").strip()
     if appdata:
         return os.path.join(appdata, APP_DIR_NAME)
@@ -55,7 +60,13 @@ def data_root() -> str:
     """配置 / 输出 / profile / 城市缓存的根目录。
 
     打包模式搬出 exe 目录（自动更新的前提）；源码模式保持项目目录不变。
+
+    环境变量 ``BOSS_DATA_DIR`` 可整体覆盖 —— 测试/截图指向独立目录，
+    保证不会读写到用户真实的 ``config.yaml`` / ``output/`` / 登录态。
     """
+    override = (os.environ.get("BOSS_DATA_DIR") or "").strip()
+    if override:
+        return override
     if is_frozen():
         return app_data_dir()
     return project_dir()
