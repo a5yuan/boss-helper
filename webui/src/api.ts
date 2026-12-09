@@ -409,3 +409,86 @@ export const PICK_RESUME_TIMEOUT_MS = 125_000;
 
 /** 超时提示：说清楚「等的是谁、等了多久、现在算什么结果」。 */
 export const PICK_RESUME_TIMEOUT_HINT = "等了 120 秒没选，已取消";
+
+// ── 邮件设置（ADR-0010）────────────────────────────────────────────────
+export interface EmailAttachmentInfo {
+  path: string;
+  name: string;
+  size: number;
+  exists: boolean;
+}
+
+export interface EmailSettings {
+  ok: boolean;
+  user: string;
+  sender_name: string;
+  github: string;
+  host: string;
+  port: number;
+  use_tls: boolean;
+  /** 只回有没有授权码，绝不回授权码本身 */
+  has_password: boolean;
+  /** env / secrets / file / none */
+  source: string;
+  /** 环境变量覆盖时，界面上改的值不生效 */
+  env_override: boolean;
+  env_keys: string[];
+  suggestion: {
+    recognized: boolean;
+    host: string;
+    port: number;
+    use_tls: boolean;
+    help_text: string;
+    help_url: string;
+  };
+  demo_video: EmailAttachmentInfo;
+  showcase_image: EmailAttachmentInfo;
+  limits: { video_mb: number; image_mb: number };
+  secret_store_error: string;
+}
+
+export interface EmailTestResult {
+  ok: boolean;
+  reason: string;
+  error?: string;
+  elapsed?: number;
+}
+
+export interface EmailSavePayload {
+  user?: string;
+  sender_name?: string;
+  github?: string;
+  host?: string;
+  port?: number;
+  use_tls?: boolean;
+  password?: string;
+  test?: boolean;
+}
+
+export const emailApi = {
+  settings: () => jsonFetch<EmailSettings>("/api/email/settings"),
+
+  save: (payload: EmailSavePayload) =>
+    jsonFetch<{ ok: boolean; error?: string; warnings: string[]; test?: EmailTestResult }>(
+      "/api/email/settings",
+      { method: "POST", body: JSON.stringify(payload) },
+    ),
+
+  test: (payload: EmailSavePayload = {}) =>
+    jsonFetchWithReason<EmailTestResult>("/api/email/test", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  pick: (kind: "video" | "image") =>
+    jsonFetchErrors<{ ok?: boolean; cancelled?: boolean; error?: string } & EmailAttachmentInfo>(
+      "/api/email/attachment/pick",
+      { method: "POST", body: JSON.stringify({ kind }) },
+    ),
+
+  remove: (kind: "video" | "image") =>
+    jsonFetch<{ ok: boolean; deleted: boolean }>("/api/email/attachment/remove", {
+      method: "POST",
+      body: JSON.stringify({ kind }),
+    }),
+};

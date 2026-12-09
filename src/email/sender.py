@@ -202,6 +202,66 @@ def _build_message(draft: dict, cfg: dict) -> tuple[EmailMessage, str]:
     return msg, message_id
 
 
+def check_connection(cfg: dict, timeout: float = 15) -> dict:
+    """登录一次 SMTP 验证凭据。不发信，不改任何状态。
+
+    放在这里而不是 HTTP 层：``smtplib`` 只允许出现在本模块
+    （tests/test_email_compose.py 有一条 lint 断言守着）。
+    """
+    host = str(cfg.get("host") or "").strip()
+    user = str(cfg.get("user") or "").strip()
+    password = str(cfg.get("password") or "")
+    try:
+        port = int(cfg.get("port") or 465)
+    except (TypeError, ValueError):
+        port = 465
+    use_tls = bool(cfg.get("use_tls", True))
+
+    if not host or not user or not password:
+        return {"ok": False, "reason": "config_missing",
+                "error": "邮箱、授权码、SMTP 服务器都要有才能测试连接"}
+
+    started = time.monotonic()
+    client = None
+    # 连服务器和登录要分开判：QQ 邮箱对错误的授权码**直接断开连接**，不回 535。
+    # 混在一起会报成「网络问题」，用户去查网络，方向全错。
+    try:
+        if use_tls and port == 465:
+            client = smtplib.SMTP_SSL(host, port, timeout=timeout,
+                                      context=ssl.create_default_context())
+        else:
+            client = smtplib.SMTP(host, port, timeout=timeout)
+            client.ehlo()
+            if use_tls:
+                client.starttls(context=ssl.create_default_context())
+                client.ehlo()
+    except smtplib.SMTPException as exc:
+        return {"ok": False, "reason": "network", "error": f"连不上服务器：{exc}"}
+    except (socket.timeout, TimeoutError, OSError) as exc:
+        return {"ok": False, "reason": "network",
+                "error": f"连不上服务器：{exc}（端口填错也会这样）"}
+
+    try:
+        client.login(user, password)
+        client.noop()
+        return {"ok": True, "reason": "ok",
+                "elapsed": round(time.monotonic() - started, 2)}
+    except smtplib.SMTPAuthenticationError:
+        return {"ok": False, "reason": "credential",
+                "error": "登录失败：授权码不对，或者这个邮箱还没开启 SMTP 服务"}
+    except smtplib.SMTPException:
+        return {"ok": False, "reason": "credential",
+                "error": "登录被服务器断开：通常是授权码不对，"
+                         "或者这个邮箱没有开启 SMTP 服务"}
+    except (socket.timeout, TimeoutError, OSError) as exc:
+        return {"ok": False, "reason": "network", "error": f"登录过程中出错：{exc}"}
+    finally:
+        try:
+            client.quit()
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def send_mail(draft: dict, cfg: dict, timeout: float = 30) -> dict:
     """发一封邮件。**失败不自动重试**（ADR-0009 第 3 节）。
 

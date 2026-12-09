@@ -38,13 +38,8 @@ HIGHLIGHT_SENTENCE = "笔记里提到 {words}，这些方向我有对应经验�
 # 没命中任何关键词时只表达兴趣，不编造技能，避免把不存在的经验写进邮件。
 NO_HIGHLIGHT_SENTENCE = "看到这个方向后我很感兴趣，希望进一步了解岗位的具体需求。"
 
-# 视频附件默认不带：ADR-0009 原决定是演示走正文链接。
-# 2026-12-08 需求变更：作品演示视频要跟着简历一起发给 HR，改为「带，但有体积上限」。
-VIDEO_EXTS = (".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v")
-IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".gif")
-
-# 视频可以带，但必须有上限：1.6MB 的作品演示没问题，50MB 的录屏会让整封信被判垃圾邮件
-VIDEO_MAX_BYTES = 10 * 1024 * 1024
+# 类型与体积上限的唯一来源是 src/email/limits.py；这里转出是为了不打断历史调用点。
+from src.email.limits import IMAGE_EXTS, VIDEO_EXTS, VIDEO_MAX_BYTES  # noqa: E402
 
 # 展示图下面得有句话说明它是什么，否则收件人看到一张陌生截图会一脸问号。
 # sender 的 HTML 化会在这句所在段落后插入图片（靠这句里的关键词定位）。

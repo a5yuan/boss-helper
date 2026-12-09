@@ -548,6 +548,11 @@ function emailOf(job) {
 // 邮箱网页地址由后端按配置的邮箱域名给出；取不到才退回 qq
 let MAILBOX_URL = 'https://mail.qq.com/';
 
+// 邮件配置是否就绪（ADR-0010）。没配就不让人点发送 ——
+// 点了才失败，等于让人白等一场，还看不出该去做什么。
+let emailReady = false;
+let emailReadyChecked = false;
+
 /** 发送按钮的三态：无邮箱禁用、发送中禁用、其余可点。 */
 function setSendState() {
   const btn = $('#email-send');
@@ -570,6 +575,12 @@ function setSendState() {
   if (email.draft && email.draft.ok === false) {
     btn.disabled = true;
     hint.textContent = '草稿生成失败：' + (email.draft.error || '未知原因');
+    return;
+  }
+  if (emailReadyChecked && !emailReady) {
+    btn.disabled = true;
+    btn.textContent = '先配置发件邮箱';
+    hint.innerHTML = '还没填发件邮箱和授权码。去 <b>设置 → 邮件</b> 填好再来。';
     return;
   }
   btn.disabled = false;
@@ -721,7 +732,23 @@ async function pollEmailTask(taskId) {
 
 $('#email-send').onclick = sendEmail;
 
+// 邮件通道有没有配好：决定发送按钮能不能点。
+// 只有「有邮箱 + 有授权码」才算就绪 —— 缺一个都发不出去。
+async function checkEmailReady() {
+  try {
+    const cfg = await api('/api/email/settings');
+    emailReady = Boolean(cfg.user && cfg.has_password);
+    if (cfg.source === 'none') emailReady = false;
+  } catch (e) {
+    // 读不到就当没配：宁可多提示一次，也别让人点了发送才发现
+    emailReady = false;
+  }
+  emailReadyChecked = true;
+  setSendState();
+}
+
 async function boot() {
+  checkEmailReady();
   try {
     const p = await api('/api/platforms');
     state.platforms = p.platforms || [];

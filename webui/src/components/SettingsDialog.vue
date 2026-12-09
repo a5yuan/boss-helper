@@ -13,6 +13,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
 import { GlassDialog, GlassSelect, GlassCheckbox, GlassTag } from "@/ui";
+import EmailSettingsPanel from "@/components/EmailSettingsPanel.vue";
 import {
   api,
   AiValidationError,
@@ -44,7 +45,7 @@ import {
 const props = defineProps<{
   modelValue: boolean;
   /** 打开时停在哪一组；首次向导的「去配置」靠它直达，默认 AI 模型 */
-  initialTab?: "model" | "resume" | "prompt";
+  initialTab?: TabKey;
 }>();
 const emit = defineEmits<{
   (e: "update:modelValue", v: boolean): void;
@@ -57,11 +58,13 @@ const providerOpts = providerOptions();
 // ---- 表单状态 ----
 // 三块内容都塞进一个滚动区时，第一节会占满可视高度，用户发现不了下面还有
 // 简历和提示词（实测内容 1577px、视口 500px）。改成分组切换。
-const activeTab = ref<"model" | "resume" | "prompt">("model");
-const tabs: { key: "model" | "resume" | "prompt"; label: string }[] = [
+type TabKey = "model" | "resume" | "prompt" | "email";
+const activeTab = ref<TabKey>("model");
+const tabs: { key: TabKey; label: string }[] = [
   { key: "model", label: "AI 模型" },
   { key: "resume", label: "简历" },
   { key: "prompt", label: "提示词" },
+  { key: "email", label: "邮件" },
 ];
 
 const loading = ref(false);
@@ -1012,6 +1015,11 @@ function close() {
             {{ promptsSaving ? "保存中…" : "保存提示词" }}
           </button>
         </div>
+      </section>
+
+      <!-- 邮件：凭据 + 作品附件。两块各存各的（ADR-0010） -->
+      <section v-show="activeTab === 'email'">
+        <EmailSettingsPanel @saved="emit('saved')" />
       </section>
     </div>
 

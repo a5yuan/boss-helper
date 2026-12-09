@@ -96,7 +96,7 @@ class TestBuildDraft(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             video = os.path.join(tmp, "huge.mp4")
             with open(video, "wb") as f:
-                f.truncate(11 * 1024 * 1024)
+                f.truncate(26 * 1024 * 1024)   # 上限已从 10MB 提到 25MB
             draft = build_draft(_note(), RESUME, {"sender_name": "x", "demo_video": video})
         self.assertFalse(any(v.endswith("huge.mp4") for v in draft["attachments"]))
         self.assertTrue(any("上限" in w for w in draft["warnings"]))

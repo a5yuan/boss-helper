@@ -573,6 +573,50 @@ def load_ai_config() -> dict:
     }
 
 
+# 邮件设置里哪些键进 config.yaml。授权码不在这里 —— 它只进加密存储。
+EMAIL_FILE_KEYS = ("user", "sender_name", "github", "host", "port", "use_tls",
+                   "demo_video", "showcase_image")
+
+
+def save_email_settings(fields: dict) -> dict:
+    """把邮件设置写回 ``config.yaml`` 的 ``email`` 段（其余段原样保留）。
+
+    只写 ``fields`` 里给了的键 —— 没传的不动，避免把这次没碰的配置抹掉。
+    授权码不经过这里：它只进 ``secrets.dat``（DPAPI），见 ``secrets_store``。
+
+    代价：``yaml.safe_dump`` 会把文件里的注释抹掉。这是既有取舍
+    （``save_ai_resumes`` 同样如此），改单个键不 round-trip 整个文件做不到，
+    因为 PyYAML 没有保留注释的能力。
+    """
+    import yaml
+
+    written: dict = {}
+    for key in EMAIL_FILE_KEYS:
+        if key in (fields or {}):
+            written[key] = fields[key]
+
+    try:
+        cfg = _read_yaml() or {}
+    except Exception as exc:  # noqa: BLE001
+        raise RuntimeError(f"读 config.yaml 失败: {exc}") from exc
+    if not isinstance(cfg, dict):
+        cfg = {}
+    section = cfg.get("email")
+    section = dict(section) if isinstance(section, dict) else {}
+    section.update(written)
+    cfg["email"] = section
+
+    try:
+        os.makedirs(os.path.dirname(CONFIG_PATH), exist_ok=True)
+        tmp = CONFIG_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            yaml.safe_dump(cfg, f, allow_unicode=True, sort_keys=False)
+        os.replace(tmp, CONFIG_PATH)
+    except OSError as exc:
+        raise RuntimeError(f"写 config.yaml 失败: {exc}") from exc
+    return written
+
+
 def load_email_config() -> dict:
     """邮件通道配置（ADR-0009）。
 

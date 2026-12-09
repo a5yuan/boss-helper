@@ -70,6 +70,11 @@ webui → /api, /ws（HTTP/WS，不 import Python）
 | PUT | `/api/ai/config` | 保存配置到加密存储；`api_key` 空串=不改，`clear_key: true` 才清空；未确认隐私返回 400 |
 | POST | `/api/ai/test` | 1 token 的 chat 探活，返回 `latency_ms`；401/网络错误仍是 HTTP 200，用 `error_type` 区分 |
 | GET | `/api/ai/models` | 拉服务商的 `/models` 列表；拉不到返回空数组 + HTTP 200，不返 500 |
+| GET | `/api/email/settings` | 邮件配置：邮箱 / 显示名 / 服务器 / `has_password` / `source` / `env_override` / 两个附件槽位。**不返回授权码** |
+| POST | `/api/email/settings` | 保存邮件配置：授权码进加密存储，其余进 `config.yaml`；服务器为空时按域名推导；保存后按需测连（测不通也照样保存） |
+| POST | `/api/email/test` | 登录一次 SMTP 验证凭据；`credential` / `network` / `config_missing` 三档 |
+| POST | `/api/email/attachment/pick` | 弹系统文件对话框选演示视频 / 展示图，校验后**复制**到附件目录；取消返回 `cancelled: true` |
+| POST | `/api/email/attachment/remove` | 移除附件：删副本 + 清配置里的路径，只动附件目录内的文件 |
 | GET / DELETE | `/__debug_log` | 调试日志读写 |
 | GET / POST | `/api/debug/*` | 调试开关、scope、面板 |
 

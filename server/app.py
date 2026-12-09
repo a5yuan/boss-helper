@@ -1755,6 +1755,270 @@ def api_stats_page():
         return HTMLResponse(content="<h1>stats.html not found</h1>", status_code=404)
 
 
+# ── 邮件设置（界面配置，ADR-0010）────────────────────────────────────────
+#
+# 只做「读写配置 + 测连 + 选附件」四件事。发信仍然走 /api/email/send。
+# 授权码只进加密存储 secrets.dat；其余键进 config.yaml 的 email 段。
+# **GET 永远不回传授权码**，只给 has_password。
+
+_EMAIL_PICK_TIMEOUT = 120
+
+# 文件对话框的 PowerShell 脚本：与 pick-resume 同一套写法（隐藏控制台 + TopMost
+# owner 窗口），只是标题和过滤器不同。
+_PICK_FILE_PS = r"""
+try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch {}
+Add-Type -AssemblyName System.Windows.Forms
+$owner = New-Object System.Windows.Forms.Form
+$owner.Text = 'pick'
+$owner.ShowInTaskbar = $false
+$owner.TopMost = $true
+$owner.WindowState = 'Minimized'
+$owner.Show()
+$f = New-Object System.Windows.Forms.OpenFileDialog
+$f.Title = '__TITLE__'
+$f.Filter = '__FILTER__'
+$f.CheckFileExists = $true
+if ($f.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) {
+  Write-Output ("PICKED`t" + $f.FileName)
+}
+$owner.Close()
+"""
+
+
+class EmailSettingsBody(BaseModel):
+    """保存邮件设置。``password`` 为 None = 不改（不是「清空」）。"""
+    user: str | None = None
+    sender_name: str | None = None
+    github: str | None = None
+    host: str | None = None
+    port: int | None = None
+    use_tls: bool | None = None
+    password: str | None = None
+    test: bool = True
+
+
+class EmailTestBody(BaseModel):
+    user: str | None = None
+    password: str | None = None
+    host: str | None = None
+    port: int | None = None
+    use_tls: bool | None = None
+
+
+class EmailAttachmentBody(BaseModel):
+    kind: str = ""
+
+
+def _email_attachment_state(path: str) -> dict:
+    from src.email import attachments as att
+
+    info = att.describe(path)
+    info["kind"] = ""
+    return info
+
+
+@app.get("/api/email/settings")
+def api_email_settings():
+    """界面读配置。授权码只报「有没有」，绝不回传。"""
+    from src.config import load_email_config
+    from src.email import attachments as att
+    from src.email import providers
+    from src.utils import secrets_store
+
+    cfg = load_email_config()
+    env_keys = [k for k in ("BOSS_SMTP_HOST", "BOSS_SMTP_USER", "BOSS_SMTP_PASSWORD")
+                if os.environ.get(k)]
+    suggestion = providers.suggest(str(cfg.get("user") or ""))
+    return {
+        "ok": True,
+        "user": str(cfg.get("user") or ""),
+        "sender_name": str(cfg.get("sender_name") or ""),
+        "github": str(cfg.get("github") or ""),
+        "host": str(cfg.get("host") or ""),
+        "port": int(cfg.get("port") or 465),
+        "use_tls": bool(cfg.get("use_tls", True)),
+        "has_password": bool(str(cfg.get("password") or "").strip()),
+        # env / secrets / file / none —— 界面据此提示「改这里不生效」
+        "source": str(cfg.get("source") or "none"),
+        "env_override": bool(env_keys),
+        "env_keys": env_keys,
+        "suggestion": suggestion,
+        "demo_video": att.describe(str(cfg.get("demo_video") or "")),
+        "showcase_image": att.describe(str(cfg.get("showcase_image") or "")),
+        "limits": {"video_mb": att.VIDEO_MAX_BYTES // 1024 // 1024,
+                   "image_mb": att.IMAGE_MAX_BYTES // 1024 // 1024},
+        "secret_store_error": secrets_store.last_error(),
+    }
+
+
+@app.post("/api/email/test")
+def api_email_test(body: EmailTestBody):
+    """测连。没给授权码时用已保存的那个 —— 用户常常只想验证服务器对不对。"""
+    from src.config import load_email_config
+    from src.email.sender import check_connection
+
+    saved = load_email_config()
+    fields = {
+        "user": body.user if body.user is not None else saved.get("user"),
+        "password": body.password if body.password else saved.get("password"),
+        "host": body.host if body.host is not None else saved.get("host"),
+        "port": body.port if body.port is not None else saved.get("port"),
+        "use_tls": body.use_tls if body.use_tls is not None else saved.get("use_tls"),
+    }
+    return check_connection(fields)
+
+
+@app.post("/api/email/settings")
+def api_email_save(body: EmailSettingsBody):
+    """保存设置：授权码进加密存储，其余进 config.yaml。保存后按需测连。
+
+    测不通也**照样保存** —— 用户填对了但当时网络抖一下，不该逼他重填授权码。
+    """
+    from src.config import load_email_config, save_email_settings
+    from src.email import providers
+    from src.utils import secrets_store
+
+    file_fields: dict = {}
+    for key in ("user", "sender_name", "github"):
+        value = getattr(body, key)
+        if value is not None:
+            file_fields[key] = str(value).strip()
+
+    # 服务器没填就按邮箱域名推导；认不出才留空让用户手填
+    host = (body.host or "").strip()
+    if not host and file_fields.get("user"):
+        preset = providers.preset_for(file_fields["user"])
+        if preset:
+            host = preset.host
+            file_fields["host"] = preset.host
+            if body.port is None:
+                file_fields["port"] = preset.port
+            if body.use_tls is None:
+                file_fields["use_tls"] = preset.use_tls
+    elif host:
+        file_fields["host"] = host
+
+    if body.port is not None:
+        file_fields["port"] = int(body.port)
+    if body.use_tls is not None:
+        file_fields["use_tls"] = bool(body.use_tls)
+
+    warnings: list[str] = []
+    if not file_fields.get("user"):
+        warnings.append("发件邮箱为空，发信会被闸门拒绝")
+    elif not providers.preset_for(file_fields["user"]) and not file_fields.get("host"):
+        warnings.append("没认出这个邮箱服务商，请手动填写 SMTP 服务器")
+
+    try:
+        save_email_settings(file_fields)
+    except Exception as exc:  # noqa: BLE001
+        tracer.entry("app.py:api_email_save", "写 config.yaml 失败",
+                     {"error": str(exc)}, scope="error")
+        return {"ok": False, "error": f"保存失败：{exc}"}
+
+    if body.password:
+        data = secrets_store.load_secrets() or {}
+        section = data.get("smtp")
+        section = dict(section) if isinstance(section, dict) else {}
+        section.update({
+            "user": file_fields.get("user") or (load_email_config().get("user") or ""),
+            "password": body.password,
+        })
+        if file_fields.get("host"):
+            section["host"] = file_fields["host"]
+        if "port" in file_fields:
+            section["port"] = file_fields["port"]
+        if "use_tls" in file_fields:
+            section["use_tls"] = file_fields["use_tls"]
+        data["smtp"] = section
+        try:
+            secrets_store.save_secrets(data)
+        except Exception as exc:  # noqa: BLE001
+            tracer.entry("app.py:api_email_save", "写加密存储失败",
+                         {"error": str(exc)}, scope="error")
+            return {"ok": False, "error": f"授权码保存失败：{exc}"}
+
+    result: dict = {"ok": True, "warnings": warnings, "saved": sorted(file_fields)}
+    if body.test:
+        from src.email.sender import check_connection
+
+        current = load_email_config()
+        result["test"] = check_connection(current)
+        if not result["test"].get("ok") and result["test"].get("reason") == "config_missing":
+            warnings.append("还没有授权码，无法测试连接")
+    return result
+
+
+@app.post("/api/email/attachment/pick")
+def api_email_attachment_pick(body: EmailAttachmentBody):
+    """弹系统对话框选文件，校验后**复制**到附件目录。
+
+    取消返回 ``{"cancelled": true}``：那是用户的选择，不是错误。
+    """
+    import subprocess
+    import sys
+
+    from src.email import attachments as att
+    from src.email import limits
+
+    kind = str(body.kind or "").strip()
+    if kind not in att.KINDS:
+        return {"ok": False, "error": f"未知的附件槽位: {kind or '(空)'}"}
+    if sys.platform != "win32":
+        return {"ok": False, "error": "只有 Windows 支持系统文件对话框"}
+
+    if kind == att.KIND_VIDEO:
+        title = "选择演示视频"
+        filt = ("视频|" + ";".join(f"*{e}" for e in limits.VIDEO_EXTS) + "|所有文件|*.*")
+    else:
+        title = "选择展示截图"
+        filt = ("图片|" + ";".join(f"*{e}" for e in limits.IMAGE_EXTS) + "|所有文件|*.*")
+
+    script = _PICK_FILE_PS.replace("__TITLE__", title).replace("__FILTER__", filt)
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        proc = subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", script],
+                              capture_output=True, timeout=_EMAIL_PICK_TIMEOUT,
+                              creationflags=flags)
+    except subprocess.TimeoutExpired:
+        tracer.entry("app.py:api_email_attachment_pick", "文件对话框超时",
+                     {"kind": kind}, scope="error")
+        return {"cancelled": True}
+    except OSError as exc:
+        return {"ok": False, "error": f"打不开文件对话框：{exc}"}
+
+    path = parse_pick_resume_output(proc.stdout or b"")
+    if not path:
+        return {"cancelled": True}
+
+    try:
+        stored = att.store(kind, path)
+    except att.AttachmentError as exc:
+        return {"ok": False, "error": str(exc)}
+
+    from src.config import save_email_settings
+
+    save_email_settings({att.CFG_KEYS[kind]: stored["path"]})
+    return {"ok": True, **att.describe(stored["path"]), "kind": kind}
+
+
+@app.post("/api/email/attachment/remove")
+def api_email_attachment_remove(body: EmailAttachmentBody):
+    """移除附件：删掉附件目录里的副本，并清空配置里的路径。"""
+    from src.config import load_email_config, save_email_settings
+    from src.email import attachments as att
+
+    kind = str(body.kind or "").strip()
+    if kind not in att.KINDS:
+        return {"ok": False, "error": f"未知的附件槽位: {kind or '(空)'}"}
+
+    cfg_key = att.CFG_KEYS[kind]
+    current = str(load_email_config().get(cfg_key) or "")
+    deleted = att.remove(current) if current else False
+    save_email_settings({cfg_key: ""})
+    return {"ok": True, "deleted": deleted, "kind": kind}
+
+
 # 生产模式：托管前端构建产物（webui/dist 复制到 server/static）
 _STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 if os.path.isdir(_STATIC_DIR):
