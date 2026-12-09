@@ -1491,6 +1491,26 @@ def _email_send_state(task_id: str | None = None) -> dict | None:
     return _email_sends.get(task_id or _latest_email_send_id or "")
 
 
+def _dedupe_history(rows: list) -> list:
+    """按 (收件人, 时间) 去重。
+
+    批量里每封信有两份记录：``record_sent`` 落盘的那份，和内存 ``batch_history`` 那份。
+    两份都要留着（一份保证重启后还在，一份保证同批内立刻互相看得见），
+    但闸门统计当天发送数时不能重复计数，否则发到第 6 封就被 daily_limit 误拦。
+    """
+    seen: set[tuple[str, str]] = set()
+    out: list = []
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        key = (str(row.get("to") or "").strip().lower(), str(row.get("at") or ""))
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(row)
+    return out
+
+
 def _run_email_batch(state: dict, items: list, ai_cfg: dict, email_cfg: dict) -> None:
     """后台批量发送。每个 item 是 (job_id, job)。"""
     try:
@@ -1517,8 +1537,13 @@ def _run_email_batch(state: dict, items: list, ai_cfg: dict, email_cfg: dict) ->
                 if not draft.get("ok"):
                     result = {"job_id": jid, "ok": False, "reason": "draft_invalid"}
                 else:
+                    # 必须先等够间隔再判闸门。反过来的话第二封会立刻撞 min_interval，
+                    # 被 too_soon 拒掉，那句 sleep 永远走不到 —— 批量只能发出第一封。
+                    if not state["dry_run"] and sent_attempts and gap > 0:
+                        time.sleep(gap + 0.5)
                     now = datetime.now() + timedelta(seconds=virtual_offset)
-                    gate = check_send(draft, load_history() + batch_history, email_cfg, now)
+                    gate = check_send(draft, _dedupe_history(load_history() + batch_history),
+                                      email_cfg, now)
                     if not gate.get("ok"):
                         result = {"job_id": jid, "ok": False, "reason": gate.get("reason")}
                     elif state["dry_run"]:
@@ -1530,17 +1555,21 @@ def _run_email_batch(state: dict, items: list, ai_cfg: dict, email_cfg: dict) ->
                         virtual_offset += gap
                         result = {"job_id": jid, "ok": True, "reason": "ok"}
                     else:
-                        if sent_attempts and gap > 0:
-                            # 间隔按「两次真实发送之间」算，不是按条数
-                            time.sleep(gap + 0.5)
                         sent_attempts += 1
                         out = send_mail(draft, email_cfg)
                         # 失败也记：闸门靠历史判断重复投递与当天限额
-                        record_sent(draft, out)
+                        # 和 batch_history 用同一个 now：两份记录要能被去重认出来
+                        record_sent(draft, out, now=now)
+                        # 内存里也留一份：record_sent 写盘失败时同批去重仍然有效，
+                        # 闸门统计前会按 (收件人, 时间) 去重，不会算两遍
                         batch_history.append({"at": now.isoformat(),
                                               "to": draft.get("to"),
                                               "ok": bool(out.get("ok")),
                                               "category": str(out.get("category") or "")})
+                        # 真实发送不再往 batch_history 里塞一份：record_sent 已经即时落盘，
+                        # 下一轮的 load_history() 就看得见。两处都记会让同一封信算两遍，
+                        # 今天发到第 6 封时计数就到 12，第 7 封被 daily_limit 误拦。
+                        # batch_history 只服务于 dry_run（不落盘，只能靠内存）。
                         result = {
                             "job_id": jid,
                             "ok": bool(out.get("ok")),

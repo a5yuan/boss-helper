@@ -4,6 +4,7 @@ import os
 import tempfile
 import threading
 import unittest
+from datetime import datetime
 from unittest import mock
 
 import server.app as server_app
@@ -205,6 +206,58 @@ class TestSend(_Base):
         status = server_app.api_email_status(resp["task_id"])
         self.assertEqual([r["ok"] for r in status["results"]], [True, False])
         self.assertEqual(status["results"][1]["reason"], "duplicate_recipient")
+
+    def test_waits_for_interval_before_gate_not_after(self):
+        """间隔要等够再判闸门。
+
+        反过来的话第二封立刻撞 min_interval 被 too_soon 拒掉，那句 sleep 永远走不到，
+        批量只能发出第一封 —— 2026-12-09 真实投递时就是这么只发了 1 封。
+        """
+        order = []
+        self.email_cfg["min_interval"] = 60
+
+        def fake_sleep(seconds):
+            order.append(("sleep", seconds))
+
+        def fake_gate(draft, history, cfg, now):
+            order.append(("gate", draft.get("to")))
+            return {"ok": True, "reason": "ok"}
+
+        with mock.patch.object(server_app, "check_send", side_effect=fake_gate),              mock.patch.object(server_app.time, "sleep", side_effect=fake_sleep),              mock.patch.object(server_app, "send_mail",
+                               return_value={"ok": True, "message_id": "m"}),              mock.patch.object(server_app, "record_sent"),              mock.patch.object(server_app, "load_history", return_value=[]):
+            self._send(self._body(["j1", "j2"]))
+
+        kinds = [k for k, _ in order]
+        self.assertEqual(kinds, ["gate", "sleep", "gate"],
+                         f"第一次不该等，第二次必须先等再判，实际: {order}")
+        self.assertGreaterEqual(order[1][1], 60)
+
+    def test_batch_does_not_double_count_daily_limit(self):
+        """真实发送每封只算一次。
+
+        record_sent 已即时落盘，若再往 batch_history 塞一份，同一封信会被算两遍，
+        今天发到第 6 封时计数就到 12，第 7 封被 daily_limit 误拦。
+        """
+        self.email_cfg["min_interval"] = 0
+        self.email_cfg["daily_limit"] = 3
+        written = []
+
+        def fake_record(draft, result, now=None):
+            written.append({"at": (now or datetime.now()).isoformat(timespec="seconds"),
+                            "to": draft.get("to"), "ok": bool(result.get("ok")),
+                            "category": ""})
+
+        with mock.patch.object(server_app, "check_send",
+                               wraps=server_app.check_send),              mock.patch.object(server_app, "send_mail",
+                               return_value={"ok": True, "message_id": "m"}),              mock.patch.object(server_app, "record_sent", side_effect=fake_record),              mock.patch.object(server_app, "load_history",
+                               side_effect=lambda: list(written)):
+            resp = self._send(self._body(["j1", "j2", "j3x"]))
+            # j3 没邮箱，换成同批另一个有邮箱的
+            self.assertTrue(resp["ok"] or resp.get("skipped"))
+
+        # 三封都在限额内，不该出现 daily_limit
+        reasons = [r.get("reason") for r in server_app.api_email_status(resp["task_id"])["results"]]
+        self.assertNotIn("daily_limit", reasons)
 
     def test_unknown_job_is_skipped(self):
         with mock.patch.object(server_app, "send_mail",
