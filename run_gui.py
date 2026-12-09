@@ -148,11 +148,28 @@ def _find_free_port(host: str, start: int, tries: int = 20) -> int:
     raise RuntimeError(f"{host} 上 {start}~{start + tries} 端口均被占用")
 
 
+_server: "_Server | None" = None
+
+
 def _start_server(port: int):
+    global _server
     from server.app import app
 
     config = uvicorn.Config(app, host=HOST, port=port, log_level="warning")
-    _Server(config).run()
+    server = _Server(config)
+    _server = server
+    try:
+        server.run()
+    finally:
+        if _server is server:
+            _server = None
+
+
+def _stop_server():
+    """让 uvicorn 线程退出。托盘「退出」时用，比直接杀进程干净。"""
+    server = _server
+    if server is not None:
+        server.should_exit = True
 
 
 def _wait_ready(port: int, timeout=15.0) -> bool:
@@ -587,17 +604,83 @@ def _main_impl():
         except Exception:
             pass
 
-    def _on_closing():
+    # 关窗口 = 缩托盘，任务继续跑；只有托盘「退出」才真退出。
+    state = {"exiting": False, "minimized": False, "tray": None}
+
+    def _stop_services():
         try:
             from server.session import session
             session.stop()
         except Exception:
             pass
         _kill_proc_tree(vite_proc)
+        _stop_server()
+
+    def _quit_app():
+        if state["exiting"]:
+            return
+        state["exiting"] = True
+        print("[*] 正在退出...")
+        _stop_services()
+        tray = state["tray"]
+        if tray is not None:
+            tray.stop()
+        try:
+            window.destroy()
+        except Exception:
+            pass
+
+    def _open_window():
+        if state["minimized"]:
+            try:
+                window.restore()
+            except Exception:
+                pass
+        window.show()
+        # pywebview 的 Activate 在后台进程里可能被前台锁忽略，再抢一次
+        try:
+            from src.single_instance import focus_existing_window
+            focus_existing_window()
+        except Exception:
+            pass
+
+    def _on_closing():
+        if state["exiting"]:
+            return True  # 允许关闭
+
+        tray = state["tray"]
+        if tray is not None and tray.started:
+            try:
+                window.hide()
+            except Exception as exc:
+                print(f"[gui] 缩到托盘失败，改为正常关闭: {exc}")
+                return True
+            tray.notify("已最小化到托盘，采集会继续在后台运行。右键托盘图标可退出。")
+            return False  # 取消关闭
+
+        # 没有托盘就保持原行为：关窗口即退出
+        return True
+
+    def _on_start():
+        from src.tray import TrayIcon
+
+        tray = TrayIcon(on_open=_open_window, on_quit=_quit_app)
+        if tray.start():
+            state["tray"] = tray
+        else:
+            print("[tray] 托盘不可用：关窗口将直接退出")
 
     window.events.loaded += _on_loaded
+    window.events.minimized += lambda: state.__setitem__("minimized", True)
+    window.events.restored += lambda: state.__setitem__("minimized", False)
     window.events.closing += _on_closing
-    webview.start()
+    webview.start(_on_start)
+
+    # 窗口销毁后走到这里（托盘退出或没有托盘时直接关窗）
+    _stop_services()
+    tray = state["tray"]
+    if tray is not None:
+        tray.stop()
 
 
 if __name__ == "__main__":
