@@ -157,6 +157,43 @@ def cmd_config_set(args):
     return 0
 
 
+def cmd_reply(args) -> int:
+    """记一条 HR 回复：更新岗位状态 + 追加事件流。"""
+    from src.email.replies import ReplyError, record_reply
+
+    try:
+        out = record_reply(args.to, args.kind, args.note or "", args.platform)
+    except ReplyError as exc:
+        print(f"[-] {exc}")
+        return 2
+    print(f"[+] {out['to']} → {out['label']}，命中 {out['jobs']} 个岗位")
+    print(f"    数据文件: {out['file']}")
+    return 0
+
+
+def cmd_replies(args) -> int:
+    """列出已记录的回复。"""
+    import json
+    import os
+
+    from src.config import get_config
+    from src.email.replies import REPLY_KINDS
+
+    out_dir = get_config("chrome", platform=args.platform or None)["output_dir"]
+    path = os.path.join(out_dir, "email_replies.jsonl")
+    if not os.path.exists(path):
+        print("还没有回复记录。")
+        return 0
+    with open(path, "r", encoding="utf-8") as f:
+        rows = [json.loads(line) for line in f if line.strip()]
+    for row in rows:
+        note = f"  {row['note']}" if row.get("note") else ""
+        print(f"  {row.get('at', '')[:16]}  {row.get('to', ''):<24} {row.get('label', '')}{note}")
+    print()
+    print(f"共 {len(rows)} 条。可选类型: {', '.join(REPLY_KINDS)}")
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(prog="python -m src.email", description="邮件通道自测入口")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -169,6 +206,17 @@ def main():
     p.add_argument("--draft", required=True, help="草稿 JSON 路径")
     p.add_argument("--yes", action="store_true", help="跳过确认")
     p.set_defaults(fn=cmd_send)
+
+    p = sub.add_parser("reply", help="记一条 HR 回复（面试邀约 / 拒绝 / 补充信息）")
+    p.add_argument("--to", required=True, help="回信的 HR 邮箱")
+    p.add_argument("--kind", required=True, help="interview / reject / info / auto")
+    p.add_argument("--note", default="", help="备注，比如面试时间")
+    p.add_argument("--platform", default="xhs", help="平台，默认 xhs")
+    p.set_defaults(fn=cmd_reply)
+
+    p = sub.add_parser("replies", help="列出已记录的回复")
+    p.add_argument("--platform", default="xhs", help="平台，默认 xhs")
+    p.set_defaults(fn=cmd_replies)
 
     p = sub.add_parser("config", help="查看 / 写入 SMTP 凭据（加密存储）")
     csub = p.add_subparsers(dest="config_cmd")

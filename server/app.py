@@ -1491,6 +1491,27 @@ def _email_send_state(task_id: str | None = None) -> dict | None:
     return _email_sends.get(task_id or _latest_email_send_id or "")
 
 
+def _mark_applied(platform: str, job: dict, to: str, now) -> None:
+    """发送成功后把岗位标成「已投」。失败只留痕，不影响发送结果。"""
+    try:
+        key = track_key(str(job.get("security_id") or ""),
+                        str(job.get("encrypt_job_id") or ""))
+        if not key:
+            return
+        runtime = get_runtime(platform or None)
+        record = dict(runtime.tracker.get(key) or {})
+        record.update({
+            "status": "applied",
+            "note": record.get("note") or f"邮件已发 {to}（{now.strftime('%Y-%m-%d %H:%M')}）",
+            "sent_to": to,
+            "sent_at": now.isoformat(timespec="seconds"),
+        })
+        runtime.tracker.update(key, record)
+    except Exception as exc:  # noqa: BLE001
+        tracer.entry("app.py:_mark_applied", "标记已投失败", {"to": to, "error": str(exc)},
+                     scope="error")
+
+
 def _dedupe_history(rows: list) -> list:
     """按 (收件人, 时间) 去重。
 
@@ -1566,6 +1587,11 @@ def _run_email_batch(state: dict, items: list, ai_cfg: dict, email_cfg: dict) ->
                                               "to": draft.get("to"),
                                               "ok": bool(out.get("ok")),
                                               "category": str(out.get("category") or "")})
+                        if out.get("ok"):
+                            # 发成功就把岗位标成「已投」，省得人再去复核页点一遍 A。
+                            # 只改状态不动 note，人自己写的备注不能被覆盖。
+                            _mark_applied(state.get("platform") or "", job,
+                                          str(draft.get("to") or ""), now)
                         # 真实发送不再往 batch_history 里塞一份：record_sent 已经即时落盘，
                         # 下一轮的 load_history() 就看得见。两处都记会让同一封信算两遍，
                         # 今天发到第 6 封时计数就到 12，第 7 封被 daily_limit 误拦。

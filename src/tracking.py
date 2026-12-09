@@ -80,6 +80,23 @@ class Tracker:
     def get(self, sid: str) -> dict:
         return self._load().get(sid, {})
 
+    def update(self, sid: str, fields: dict) -> dict:
+        """合并写入扩展字段，不动 status 的校验规则。
+
+        回复记录（reply_kind / replied_at 这类）要挂在同一条岗位记录上，
+        但 ``set`` 只认四种状态，扩展信息没地方放。
+        """
+        if not sid:
+            raise ValueError("securityId 不能为空")
+        with self._lock:
+            data = self._load()
+            rec = dict(data.get(sid) or {})
+            rec.update(fields or {})
+            rec["updated_at"] = datetime.now().isoformat(timespec="seconds")
+            data[sid] = rec
+            self._save(data)
+            return rec
+
     def set(self, sid: str, status: str, note: str = "") -> dict:
         if not sid:
             raise ValueError("securityId 不能为空")

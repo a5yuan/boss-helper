@@ -41,6 +41,7 @@
   .b-shortlisted{background:#3a2f14;color:#e3b341}
   .b-skipped{background:#2a2f38;color:#8b95a5}
   .b-applied{background:#15331f;color:#56d364}
+  .b-reply{background:#1d3a4d;color:#5bc8f5}
   .no-id{color:var(--bad);font-size:11px}
   #detail{overflow-y:auto;padding:20px 26px}
   .d-title{font-size:19px;font-weight:700;margin:0 0 4px}
@@ -216,12 +217,23 @@ function renderList() {
     const label = { new: '待看', shortlisted: '收藏', applied: '已投', skipped: '跳过' }[st];
     return `<div class="item ${i === state.idx ? 'sel' : ''}" data-i="${i}">
       <div class="r1"><span class="t">${esc(j.title || '(无标题)')}</span><span class="sal">${esc(j.salary || '')}</span></div>
-      <div class="r2"><span class="badge b-${st}">${label}</span>${esc(j.company || '')} · ${esc(j.location || '')}${sid ? '' : ' <span class="no-id">无ID</span>'}${ai.items[keyOf(j)] ? ` <span class="ai-mini">AI ${ai.items[keyOf(j)].score}</span>` : ''}</div>
+      <div class="r2"><span class="badge b-${st}">${label}</span>${replyBadge(j)}${esc(j.company || '')} · ${esc(j.location || '')}${sid ? '' : ' <span class="no-id">无ID</span>'}${ai.items[keyOf(j)] ? ` <span class="ai-mini">AI ${ai.items[keyOf(j)].score}</span>` : ''}</div>
     </div>`;
   }).join('');
   el.querySelectorAll('.item').forEach(n => n.onclick = () => { state.idx = +n.dataset.i; render(); });
   const sel = el.querySelector('.item.sel');
   if (sel) sel.scrollIntoView({ block: 'nearest' });
+}
+
+// HR 回复角标：有回复就在列表里直接标出来，不用点开看
+function replyBadge(j) {
+  const rec = state.tracking[keyOf(j)] || {};
+  if (!rec.reply_kind) return '';
+  const cls = rec.reply_kind === 'reject' ? 'b-skipped'
+    : rec.reply_kind === 'auto' ? 'b-shortlisted' : 'b-reply';
+  const text = rec.reply_label || rec.reply_kind;
+  const title = rec.reply_note ? ` title="${esc(rec.reply_note)}"` : '';
+  return ` <span class="badge ${cls}"${title}>${esc(text)}</span>`;
 }
 
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
