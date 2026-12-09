@@ -2,6 +2,21 @@
 import ctypes
 import sys
 
+# 平台 -> 窗口标题关键词。切前台只能认自己平台的窗口：多平台并行时抢错窗口，
+# 后续坐标点击会落到另一个平台的页面上。未知平台退回 BOSS（旧行为）。
+PLATFORM_WINDOW_HINTS = {
+    "boss": ("BOSS直聘", "zhipin", "BOSS"),
+    "xhs": ("小红书", "xiaohongshu", "RED"),
+    "zhaopin": ("智联", "zhaopin"),
+}
+
+
+def window_hints(platform: str | None) -> tuple[str, ...]:
+    """平台对应的窗口标题关键词。"""
+    name = (platform or "boss").strip().lower()
+    return PLATFORM_WINDOW_HINTS.get(name, PLATFORM_WINDOW_HINTS["boss"])
+
+
 if sys.platform == "win32":
     from ctypes import wintypes
 

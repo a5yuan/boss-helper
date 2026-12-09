@@ -262,8 +262,13 @@ class BrowserManager:
             "clickCount": 1
         })
 
-    def bring_to_front(self):
-        """把 BOSS 标签页所在窗口切到前台。"""
+    def bring_to_front(self, platform: str | None = None):
+        """把本平台标签页所在窗口切到前台。
+
+        hints 跟着平台走：多平台并行时，小红书跑着去抢 BOSS 的窗口，会让
+        后续坐标点击落到另一个平台的页面上。找不到匹配窗口时什么都不做，
+        绝不 fallback 到「随便抢一个」。
+        """
         ok = False
         try:
             self.send_cdp("Page.bringToFront", {}, timeout=5)
@@ -272,8 +277,9 @@ class BrowserManager:
             pass
         # CDP 在部分窗口管理器下不生效，补一次 Win32 兜底
         try:
-            from src.utils.window import focus_chrome_window
-            focus_chrome_window()
+            from src.utils.window import focus_chrome_window, window_hints
+            name = platform or self.config.get("platform")
+            focus_chrome_window(window_hints(name))
         except Exception:
             pass
         return ok
