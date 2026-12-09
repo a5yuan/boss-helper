@@ -56,18 +56,13 @@ function refresh() {
   engine.loadResults(engine.params.site);
 }
 
-// 多任务时的平台筛选：只列有任务的平台，按 taskOrder 去重
-const platformOptions = computed(() => {
-  const seen = new Set<string>();
-  const options: { label: string; value: string }[] = [];
-  for (const id of engine.taskOrder) {
-    const task = engine.tasks[id];
-    if (!task || seen.has(task.platform)) continue;
-    seen.add(task.platform);
-    options.push({ label: engine.platformLabel(task.platform), value: task.platform });
-  }
-  return options;
-});
+// 平台筛选：只列标签栏开着的平台；切过去等于切标签，两个入口保持同一份状态
+const platformOptions = computed(() =>
+  engine.openPlatforms.map((name) => ({
+    label: engine.platformLabel(name),
+    value: name,
+  })),
+);
 function onPlatformChange(v: string) {
   engine.selectPlatform(v);
 }
@@ -87,7 +82,7 @@ const chipsExpanded = ref(false);
       {{ props.filteredCount }} / {{ props.totalCount }} 条
     </span>
 
-    <div v-if="engine.multiTask" data-platform-filter class="w-32 shrink-0">
+    <div v-if="engine.openPlatforms.length > 1" data-platform-filter class="w-32 shrink-0">
       <GlassSelect
         :model-value="engine.params.site"
         :options="platformOptions"

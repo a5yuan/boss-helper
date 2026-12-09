@@ -17,6 +17,7 @@
 | 改 AI 配置 / 密钥存储 / 模型选择 | `docs/subsystems/ai-credentials.md` + `docs/adr/0005-user-supplied-ai-credentials.md` | 知道三层优先级、key 永不回传前端、解不开按未配置处理 |
 | 改简历路由 / 提示词加载 / 计划缓存键 | `docs/subsystems/ai-content-config.md` + `docs/adr/0007-configurable-resume-and-prompts.md` | 知道默认值必须在代码里、提示词指纹要进缓存键、简历只存路径 |
 | 改聊天框输入 / 招呼语写入 | `docs/code-standards.md`（浏览器输入）+ `tests/test_input_policy.py` | 知道只能走 `chat_input.fill_chat_input`、必须失焦，且 lint 会拦 |
+| 改多平台标签栏 / 并行任务 / 每平台参数 | `docs/adr/0013-multi-platform-parallel.md` + `docs/glossary.md`（平台标签 / 运行参数） | 知道标签是「一平台一格」、参数按平台分段、关标签不停别的任务也不清参数 |
 | 改前端界面 / 要验证桌面端真实效果 | `docs/engineering/desktop-ui-verification.md` + `scripts/desktop_shot.py` | 知道无头浏览器测不出 WebView2 的缓存问题，且注入鼠标点不动，必须走 CDP 调试端口 |
 | 写新代码 / 重构 | `docs/code-standards.md` | 命名、依赖方向、错误处理、验证要求已明确 |
 | 改薪资解析 / 查重 / 投递状态等纯逻辑 | `docs/code-standards.md` + `tests/` | 先跑通现有测试，再补一条能覆盖改动的测试 |

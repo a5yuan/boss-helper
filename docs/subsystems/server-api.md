@@ -48,12 +48,12 @@ webui → /api, /ws（HTTP/WS，不 import Python）
 |---|---|---|
 | GET | `/api/platforms` | 已注册平台（`name` + `display_name`），默认平台排第一；导入 `src/adapters` 下的模块触发自注册，不按平台名写分支 |
 | GET / POST | `/api/config` | 浏览器路径、输出目录 |
-| GET / POST | `/api/start-params` | 运行参数持久化（白名单，含 `speed`: `slow` / `normal` / `fast`、`site` 平台） |
-| POST | `/api/start-params/reset` | 重置默认 |
+| GET / POST | `/api/start-params` | 运行参数持久化（白名单，含 `speed`: `slow` / `normal` / `fast`、`site` 平台）。**按平台分段存**：`config.yaml` 的 `start_params` 是 `{boss: {...}, xhs: {...}, ...}`；GET/POST 用 query `platform` 指定平台，GET 不传用默认平台，POST 缺省时回退到 body 里的 `platform` / `site`。旧单段格式读到时按 `site` 迁移一次 |
+| POST | `/api/start-params/reset` | 重置某平台为默认（query `platform`，不传用默认平台） |
 | GET | `/api/cities` | 城市列表（缓存优先） |
 | POST | `/api/cities/refresh` | 页内 fetch `city.json` |
 | POST | `/api/start` / `stop` / `pause` / `resume` | 任务控制；start 返回 `task_id`（`site` 或别名 `platform` 指定平台），其余可用 `task_id` 指定目标任务，缺省为当前任务 |
-| GET | `/api/status` | 运行状态、进度、待办动作；可用 `task_id` 查指定任务 |
+| GET | `/api/status` | 运行状态、进度、待办动作、`failed_stage`（`collect` / `screen` / `fill` / `null`，供前端「重试」只重跑失败段）；可用 `task_id` 查指定任务 |
 | POST | `/api/ack` | 用户完成扫码 / 确认；可用 `task_id` 指定目标任务 |
 | GET | `/api/results` | 最新（或指定日期）岗位 JSON；`platform` 指定平台输出目录，不传时沿用 `output_dir` / 默认平台 |
 | WS | `/ws` | 日志 / 进度 / 状态 / need_action 事件流；连接时先推所有任务快照（快照事件带 `task_id` 与 `platform`），之后一条连接转发所有平台 |
@@ -64,8 +64,8 @@ webui → /api, /ws（HTTP/WS，不 import Python）
 | GET | `/api/ai/plan` | 读某个采集文件对应的 AI 计划（`exists=false` 表示还没筛过）；`platform` 指定平台输出目录 |
 | POST | `/api/ai/screen` | 跑 AI 筛选并生成 `ai_plan_*.json`（采集运行中拒绝）；`platform` 同上 |
 | POST | `/api/ai/greeting` | 保存单条招呼语的编辑；`platform` 同上 |
-| POST | `/api/ai/fill` | 后台线程批量填充（点沟通 + 填字，不发送），返回 `task_id`；`platform` 指定平台，缺省默认平台 |
-| GET | `/api/ai/fill/status` | 批量填充进度与日志；可用 `task_id`，缺省为最近一次 |
+| POST | `/api/ai/fill` | 后台线程批量填充（点沟通 + 填字，不发送），返回 `task_id`；`platform` 指定平台，缺省默认平台。**同平台**采集在跑或已有填充时拒绝，不同平台可并行 |
+| GET | `/api/ai/fill/status` | 批量填充进度与日志；可用 `task_id`（跨平台按 id 查）或 `platform`（取该平台最近一次） |
 | POST | `/api/ai/resume/upload` | 弹系统对话框选 PDF：复制进用户目录、抽文本、加进简历库；抽不出文字返回 `needs_text` |
 | POST | `/api/ai/resume/text` | 手填简历文本（扫描件的兜底），写到同名 `.txt` |
 | GET | `/api/ai/config` | 当前生效的 AI 配置：`provider / base_url / model / has_key / source / ack_privacy`。**不返回 key** |
@@ -90,6 +90,8 @@ webui → /api, /ws（HTTP/WS，不 import Python）
 - **快照只推活任务**：有活任务时，终态任务不会出现在连接快照里；已停止的标签页刷新后会消失，活页面里仍保留。快照不带日志，刷新后日志从空开始。
 - **`/api/platforms` 有进程内缓存**：新装或删掉平台目录后要重启服务才会刷新列表。
 - **状态按 `task_id` 索引**：`/api/focus`、`/api/greet` 只在同平台任务运行时拒绝，不会因为别的平台任务在跑就拒绝。
+- **并行锁按平台拆**：`api_ai_fill` 用 `session.running_for(platform)`（同平台才互斥），`_ai_fills` 是 `{platform: {fill_id: state}}`，「批量填充已在运行」只在同平台内成立；`session.running` 只留给真正关心全部任务的场景（如退出前检查）。
+- **运行参数按平台分段**：`start_params` 是平台 -> 参数字典。新增平台不需要改这里的读写，`load_start_params(platform)` / `save_start_params(params, platform)` 只碰对应平台段，别的平台原样保留。
 - **`StaticFiles` 挂在 `/`**：新增路由必须在 mount 之前注册，否则会被静态托管吞掉；`/review` 就是靠这一点在 mount 之前注册的。
 - **Vite 构建 `outDir` 是 `../server/static`**：`build_exe.py` 又拷 `webui/dist`，两处产物要一致。
 - **端口**：dev 模式自动找空闲端口并写 `.env.local`；prod 固定 `BOSS_BACKEND_PORT`。

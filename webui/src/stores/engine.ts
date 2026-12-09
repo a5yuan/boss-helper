@@ -10,6 +10,18 @@ import {
 } from "@/api";
 import { tracer } from "@/utils/tracer";
 import { useSound } from "@/composables/useSound";
+import {
+  addOpenPlatform,
+  normalizeFailedStage,
+  normalizeOpenPlatforms,
+  removeOpenPlatform,
+  type FailedStage,
+} from "@/utils/platformTabs";
+import {
+  loadParamsFor,
+  resetParamsFor,
+  saveParamsFor,
+} from "@/utils/platformParams";
 
 /** 解析薪资文本 → [min, max]（单位 K）。无法解析返回 null。 */
 function parseSalary(text?: string): [number, number] | null {
@@ -62,6 +74,8 @@ export interface TaskState {
   resultFiles: string[];
   currentFile: string | null;
   errorMsg: string;
+  /** 失败发生在哪一段（ADR-0013）；老后端没这个字段时为 null */
+  failedStage: FailedStage;
   stopping: boolean;
   pausing: boolean;
   seamlessMode: boolean;
@@ -76,7 +90,15 @@ export interface DetachedResults {
 
 interface State {
   config: EngineConfig | null;
+  /** 当前标签平台的运行参数（编辑面）。按平台缓存在 paramsByPlatform。 */
   params: StartParams;
+  /**
+   * 每个平台的运行参数快照。切平台时先存这里的、再取目标平台的，
+   * 两个平台来回切不会互相覆盖。`params` 始终是 `paramsByPlatform[site]` 的编辑面。
+   */
+  paramsByPlatform: Record<string, StartParams>;
+  /** 标签栏当前打开的 platforms，按打开顺序；持久化在 localStorage。 */
+  openPlatforms: string[];
   tasks: Record<string, TaskState>;
   taskOrder: string[];
   activeTaskId: string | null;
@@ -108,6 +130,7 @@ function createTaskState(taskId: string, platform: string): TaskState {
     resultFiles: [],
     currentFile: null,
     errorMsg: "",
+    failedStage: null,
     stopping: false,
     pausing: false,
     seamlessMode: false,
@@ -139,43 +162,98 @@ let logSeq = 0;
 let ws: WebSocket | null = null;
 const sound = useSound();
 
-// 模块级防抖计时器（不能放在 defineStore 内部的对象字面量里）
-let _saveTimer: ReturnType<typeof setTimeout> | null = null;
+// 打开集合 / 上次用的平台：界面偏好，存 localStorage 就够（ADR-0013 待定项）
+const OPEN_PLATFORMS_KEY = "boss-helper:open-platforms";
+const LAST_PLATFORM_KEY = "boss-helper:last-platform";
 
-function _debouncedSaveParams(getParams: () => Record<string, unknown>, save: (p: Record<string, unknown>) => Promise<void>) {
-  if (_saveTimer) clearTimeout(_saveTimer);
-  _saveTimer = setTimeout(async () => {
-    try {
-      await save(getParams());
-    } catch { /* 静默 */ }
-  }, 800);
+function readStored(key: string): unknown {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStored(key: string, value: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* 隐私模式 / 配额满：界面偏好丢了不影响主流程 */
+  }
+}
+
+const DEFAULT_PARAMS: StartParams = {
+  count: 20,
+  site: "",
+  browser_type: "chrome",
+  safe_mode: true,
+  fast: false,
+  speed: "slow",
+  new_chrome: false,
+  tag: null,
+  keyword_search: true,
+  query: "",
+  city_code: null,
+  city_name: null,
+  salary_min: null,
+  salary_max: null,
+  tag_sync: true,
+  onboarding_completed: false,
+  job_type: "",
+  degrees: [],
+  experience: [],
+  salary_fuzzy: false,
+};
+
+function defaultParams(site: string): StartParams {
+  return { ...DEFAULT_PARAMS, site, degrees: [], experience: [] };
+}
+
+function cloneParams(p: StartParams): StartParams {
+  return {
+    ...p,
+    degrees: [...(p.degrees || [])],
+    experience: [...(p.experience || [])],
+  };
+}
+
+/** 后端字段优先，缺的用默认值补齐；数组字段保证是新数组。 */
+function mergeParams(
+  base: StartParams,
+  saved: Partial<StartParams> | null,
+): StartParams {
+  if (!saved) return base;
+  const merged = { ...base, ...saved };
+  merged.degrees = Array.isArray(saved.degrees) ? [...saved.degrees] : base.degrees;
+  merged.experience = Array.isArray(saved.experience)
+    ? [...saved.experience]
+    : base.experience;
+  return merged;
+}
+
+// 每个平台各自防抖，切平台不会把上一个平台还没落盘的编辑冲掉
+const _saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function _scheduleSaveParams(platform: string, params: StartParams) {
+  const prev = _saveTimers.get(platform);
+  if (prev) clearTimeout(prev);
+  _saveTimers.set(
+    platform,
+    setTimeout(() => {
+      _saveTimers.delete(platform);
+      // 静默：与原有保存行为一致，网络抖动不该打扰采集
+      void saveParamsFor(platform, params).catch(() => {});
+    }, 800),
+  );
 }
 
 export const useEngine = defineStore("engine", {
   state: (): State => ({
     config: null,
-    params: {
-      count: 20,
-      site: "",
-      browser_type: "chrome",
-      safe_mode: true,
-      fast: false,
-      speed: "slow",
-      new_chrome: false,
-      tag: null,
-      keyword_search: true,
-      query: "",
-      city_code: null,
-      city_name: null,
-      salary_min: null,
-      salary_max: null,
-      tag_sync: true,
-      onboarding_completed: false,
-      job_type: "",
-      degrees: [],
-      experience: [],
-      salary_fuzzy: false,
-    },
+    params: defaultParams(""),
+    paramsByPlatform: {},
+    openPlatforms: [],
     tasks: {},
     taskOrder: [],
     activeTaskId: null,
@@ -276,17 +354,49 @@ export const useEngine = defineStore("engine", {
   },
 
   actions: {
-    // ── 平台 / 任务选择 ──────────────────────────────────────────────────
+    // ── 平台 / 标签栏 ────────────────────────────────────────────────────
     async loadPlatforms() {
       try {
         const r = await api.getPlatforms();
         this.platforms = r.platforms || [];
-        if (!this.params.site || !this.platforms.some((p) => p.name === this.params.site)) {
-          this.params.site = this.platforms[0]?.name ?? "";
+        const available = this.platforms.map((p) => p.name);
+        const lastUsed = this.resolveLastPlatform(available);
+
+        // 打开集合从 localStorage 恢复；默认一格 = 上次用的平台
+        this.openPlatforms = normalizeOpenPlatforms(
+          readStored(OPEN_PLATFORMS_KEY),
+          available,
+          lastUsed,
+        );
+        if (lastUsed) {
+          this.openPlatforms = addOpenPlatform(this.openPlatforms, lastUsed);
+          this.params.site = lastUsed;
+        } else if (!available.includes(this.params.site)) {
+          this.params.site = available[0] ?? "";
         }
+        this.persistOpenPlatforms();
+        this.activeTaskId = latestTaskFor(this, this.params.site)?.taskId ?? null;
+
+        // 参数已经初始化过（loadConfig 先跑）就补齐所有平台的缓存
+        if (this.initialized) await this.loadAllPlatformParams();
       } catch (e) {
         this.pushLog("error", `加载平台列表失败: ${e}`);
       }
+    },
+
+    /** 上次用的平台：localStorage 优先，其次沿用它从旧后端读到的 site。 */
+    resolveLastPlatform(available: string[]): string {
+      const stored = readStored(LAST_PLATFORM_KEY);
+      for (const candidate of [stored, this.params.site]) {
+        if (typeof candidate === "string" && available.includes(candidate)) {
+          return candidate;
+        }
+      }
+      return available[0] ?? "";
+    },
+
+    persistOpenPlatforms() {
+      writeStored(OPEN_PLATFORMS_KEY, this.openPlatforms);
     },
 
     platformLabel(platform: string): string {
@@ -298,67 +408,123 @@ export const useEngine = defineStore("engine", {
       return latestTaskFor(this, platform);
     },
 
+    /** 把一个平台加进打开集合（已经开着就是 no-op）。 */
+    openPlatform(platform: string) {
+      if (!platform) return;
+      if (!this.platforms.some((p) => p.name === platform)) return;
+      const next = addOpenPlatform(this.openPlatforms, platform);
+      if (next === this.openPlatforms) return;
+      this.openPlatforms = next;
+      this.persistOpenPlatforms();
+    },
+
     /**
-     * 确保 taskId 对应的任务存在。新建时如果当前平台没有任务，就顺手把视图切过去，
-     * 避免刷新后标签栏显示任务、面板却停在空闲状态；当前平台已有任务则不抢焦点。
+     * 关一格。跑着的任务由调用方先确认并 stop；这里只关界面。
+     * 参数保留在 paramsByPlatform 里 —— 关标签不是「忘掉配置」。
+     * 至少保留一格：只剩一格时 no-op。
+     */
+    closePlatform(platform: string) {
+      const next = removeOpenPlatform(this.openPlatforms, platform);
+      if (next === this.openPlatforms) return;
+      this.openPlatforms = next;
+      this.persistOpenPlatforms();
+      if (platform !== this.params.site) return;
+      const target = next[next.length - 1] || this.platforms[0]?.name || "";
+      if (target) this.selectPlatform(target);
+    },
+
+    // ── 运行参数（按平台） ───────────────────────────────────────────────
+    /** 读一个平台的参数进缓存；当前标签正好是这个平台时同步到编辑面。 */
+    async loadParamsForSite(site: string): Promise<StartParams> {
+      let merged: StartParams;
+      try {
+        const saved = await loadParamsFor(site);
+        merged = mergeParams(defaultParams(site), saved);
+      } catch (e) {
+        this.pushLog(
+          "error",
+          `加载 ${this.platformLabel(site) || site} 的运行参数失败: ${e}`,
+        );
+        merged = defaultParams(site);
+      }
+      merged.site = site || merged.site;
+      if (merged.site) this.paramsByPlatform[merged.site] = merged;
+      if (this.params.site === site) {
+        Object.assign(this.params, cloneParams(merged), { site: merged.site });
+      }
+      return merged;
+    },
+
+    async loadAllPlatformParams() {
+      const names = this.platforms.map((p) => p.name);
+      await Promise.all(names.map((name) => this.loadParamsForSite(name)));
+      const current = this.paramsByPlatform[this.params.site];
+      if (current) {
+        Object.assign(this.params, cloneParams(current), {
+          site: this.params.site,
+        });
+      }
+    },
+
+    /** 把编辑面落进某个平台的缓存，并排一次防抖保存。 */
+    persistParamsNow(platform: string) {
+      if (!platform) return;
+      const snapshot = cloneParams({ ...this.params, site: platform });
+      this.paramsByPlatform[platform] = snapshot;
+      _scheduleSaveParams(platform, snapshot);
+    },
+
+    /** params 的深度 watcher：任何编辑都归到当前标签的平台名下。 */
+    onParamsChanged() {
+      const platform = this.params.site;
+      if (!platform) return;
+      const snapshot = cloneParams(this.params);
+      this.paramsByPlatform[platform] = snapshot;
+      _scheduleSaveParams(platform, snapshot);
+    },
+
+    /**
+     * 切标签 / 下拉框选平台。先存当前平台的参数，再取目标平台的。
+     * 目标平台没打开过时自动开一格（ADR-0013 决策 3）。
+     */
+    selectPlatform(platform: string) {
+      if (!platform || platform === this.params.site) return;
+      const prev = this.params.site;
+      if (prev) this.persistParamsNow(prev);
+
+      this.params.site = platform;
+      this.openPlatform(platform);
+      writeStored(LAST_PLATFORM_KEY, platform);
+
+      const cached = this.paramsByPlatform[platform];
+      Object.assign(
+        this.params,
+        cached ? cloneParams(cached) : defaultParams(platform),
+        { site: platform },
+      );
+
+      const task = latestTaskFor(this, platform);
+      this.activeTaskId = task ? task.taskId : null;
+    },
+
+    /**
+     * 确保 taskId 对应的任务存在。新建时如果当前平台没有任务、且该平台开着一格，
+     * 就顺手把视图切过去，避免刷新后标签显示任务、面板却停在空闲状态。
      */
     ensureTask(taskId: string, platform: string): TaskState {
       if (!this.tasks[taskId]) {
         const hadForSite = latestTaskFor(this, this.params.site);
         this.tasks[taskId] = createTaskState(taskId, platform);
         this.taskOrder.push(taskId);
-        if (!hadForSite) {
-          this.params.site = platform;
-          this.activeTaskId = taskId;
+        if (
+          !hadForSite &&
+          platform !== this.params.site &&
+          this.openPlatforms.includes(platform)
+        ) {
+          this.selectPlatform(platform);
         }
       }
       return this.tasks[taskId];
-    },
-
-    selectTask(taskId: string) {
-      const task = this.tasks[taskId];
-      if (!task) return;
-      this.activeTaskId = taskId;
-      this.params.site = task.platform;
-    },
-
-    selectPlatform(platform: string) {
-      this.params.site = platform;
-      const task = latestTaskFor(this, platform);
-      this.activeTaskId = task ? task.taskId : null;
-    },
-
-    /** 关闭一个已结束任务；结果留在 detachedResults，视图跟着剩余任务走。 */
-    closeTask(taskId: string) {
-      const task = this.tasks[taskId];
-      if (!task || task.running) return;
-
-      delete this.tasks[taskId];
-      this.taskOrder = this.taskOrder.filter((id) => id !== taskId);
-
-      if (this.activeTaskId === taskId) this.activeTaskId = null;
-
-      if (this.taskOrder.length) {
-        // 当前平台已经没有任务了：把视图切到最后一个剩余任务
-        if (!latestTaskFor(this, this.params.site)) {
-          const lastId = this.taskOrder[this.taskOrder.length - 1];
-          const last = this.tasks[lastId];
-          this.activeTaskId = lastId;
-          this.params.site = last.platform;
-        } else if (!this.activeTaskId) {
-          const siteTask = latestTaskFor(this, this.params.site);
-          if (siteTask) this.activeTaskId = siteTask.taskId;
-        }
-      } else {
-        this.activeTaskId = null;
-      }
-
-      // 关掉的任务结果不以任务形式留存，改存到平台名下
-      this.detachedResults[task.platform] = {
-        jobs: task.jobs,
-        resultFiles: task.resultFiles,
-        currentFile: task.currentFile,
-      };
     },
 
     // ── 日志 ─────────────────────────────────────────────────────────────
@@ -385,17 +551,13 @@ export const useEngine = defineStore("engine", {
       try {
         this.config = await api.getConfig(this.params.browser_type);
         if (!this.initialized) {
-          const saved = await api.getStartParams();
-          if (saved && typeof saved === "object") {
-            Object.assign(this.params, saved);
-          }
+          // 平台还没加载时先读当前这一份；loadPlatforms 随后补齐所有平台
+          if (this.platforms.length) await this.loadAllPlatformParams();
+          else await this.loadParamsForSite(this.params.site);
           watch(
             () => this.params,
-            () => _debouncedSaveParams(
-              () => this.params as unknown as Record<string, unknown>,
-              async (p) => { await api.saveStartParams(p as any); }
-            ),
-            { deep: true }
+            () => this.onParamsChanged(),
+            { deep: true },
           );
           this.initialized = true;
         }
@@ -411,6 +573,8 @@ export const useEngine = defineStore("engine", {
         return;
       }
       this._startError = "";
+      this.openPlatform(platform);
+      writeStored(LAST_PLATFORM_KEY, platform);
       tracer.startScope("start-collection");
       tracer.log({ layer: "FE-ACTION", fn: "engine:start", msg: "用户点击启动", scope: "start-collection", data: {
         platform,
@@ -490,13 +654,14 @@ export const useEngine = defineStore("engine", {
     },
 
     async resetParams() {
+      const platform = this.params.site;
       try {
-        const r = await api.resetStartParams();
-        if (r.ok) {
-          this.initialized = false;
-          await this.loadConfig();
-          this.pushLog("info", "已成功重置运行配置为默认值");
-        }
+        await resetParamsFor(platform);
+        await this.loadParamsForSite(platform);
+        this.pushLog(
+          "info",
+          `已把 ${this.platformLabel(platform)} 的运行配置重置为默认值`,
+        );
       } catch (e) {
         this.pushLog("error", `重置配置失败: ${e}`);
       }
@@ -642,6 +807,132 @@ export const useEngine = defineStore("engine", {
       }
     },
 
+    // ── 异常重试（只重跑失败段） ─────────────────────────────────────────
+    /** 事件里没带失败段时补问一次；老后端没这个字段就保持 null。 */
+    async fetchFailedStage(taskId: string) {
+      try {
+        const s = await api.getStatus(taskId);
+        const stage = normalizeFailedStage(s.failed_stage);
+        if (!stage) return;
+        const task = this.tasks[taskId];
+        if (task && task.state === "error") task.failedStage = stage;
+      } catch {
+        /* 老后端没有这个字段：重试按钮退化成「重试整条」 */
+      }
+    },
+
+    /**
+     * 异常标签的「重试」。
+     *
+     * - collect / 没有失败段 → 重跑整条（start）
+     * - screen → 只调 /api/ai/screen（force，别复用失败缓存）
+     * - fill   → 只调 /api/ai/fill，产物一条不动
+     */
+    async retryStage() {
+      const task = this.activeTask;
+      if (!task) return;
+      const stage = task.failedStage;
+      const platform = task.platform;
+      const file = task.currentFile || "";
+
+      if (!stage || stage === "collect") {
+        this.pushLog(
+          "info",
+          stage ? "重试整条任务（采集段失败）" : "后端未提供失败段，重试整条任务",
+          task.taskId,
+        );
+        if (platform !== this.params.site) this.selectPlatform(platform);
+        await this.start();
+        return;
+      }
+
+      this._startError = "";
+      try {
+        if (stage === "screen") {
+          this.pushLog("info", "只重跑 AI 筛选，不重新采集 ...", task.taskId);
+          const r = await api.aiScreen({
+            file: file || undefined,
+            platform,
+            force: true,
+          });
+          if (!r.ok) throw new Error(r.error || "筛选失败");
+          task.state = "done";
+          task.running = false;
+          task.errorMsg = "";
+          task.failedStage = null;
+          this.pushLog(
+            "info",
+            `AI 筛选重试完成，共 ${r.items?.length ?? 0} 条`,
+            task.taskId,
+          );
+          return;
+        }
+
+        this.pushLog("info", "只重跑批量填充，不重新采集 / 筛选 ...", task.taskId);
+        const r = await api.aiFill({
+          file: file || undefined,
+          platform,
+          browser_type: this.params.browser_type,
+        });
+        if (!r.ok || !r.task_id) {
+          throw new Error(r.error || "填充任务未启动");
+        }
+        this.pushLog(
+          "info",
+          `已开始重试填充，共 ${r.total ?? 0} 条`,
+          task.taskId,
+        );
+        this.watchFill(task.taskId, r.task_id);
+      } catch (e) {
+        task.errorMsg = String(e);
+        this.pushLog("error", `重试失败: ${e}`, task.taskId);
+      }
+    },
+
+    /** 填充是独立线程，不在 WS 状态流里；轮询到底并把结论写回任务。 */
+    watchFill(taskId: string, fillTaskId: string) {
+      let seen = 0;
+      const poll = async () => {
+        const task = this.tasks[taskId];
+        if (!task) return;
+        try {
+          const s = await api.aiFillStatus(fillTaskId);
+          const lines = s.log || [];
+          for (let i = seen; i < lines.length; i++) {
+            this.pushLog("info", String(lines[i]), taskId);
+          }
+          seen = lines.length;
+          if (s.running || !s.finished) {
+            setTimeout(poll, 1500);
+            return;
+          }
+          if (s.error) {
+            task.state = "error";
+            task.running = false;
+            task.errorMsg = String(s.error);
+            task.failedStage = "fill";
+            this.pushLog("error", `填充重试失败: ${s.error}`, taskId);
+            return;
+          }
+          const okCount = typeof s.ok === "number" ? s.ok : s.done;
+          task.state = s.failed ? "error" : "done";
+          task.running = false;
+          task.errorMsg = s.failed ? `填充失败 ${s.failed} 条` : "";
+          task.failedStage = s.failed ? "fill" : null;
+          this.pushLog(
+            s.failed ? "warn" : "info",
+            `填充重试结束：成功 ${okCount} / 失败 ${s.failed}`,
+            taskId,
+          );
+          this.loadResults(task.platform);
+        } catch (e) {
+          this.pushLog("warn", `读取填充进度失败，稍后重试: ${e}`, taskId);
+          setTimeout(poll, 3000);
+        }
+      };
+      setTimeout(poll, 1500);
+    },
+
     // ── WebSocket ────────────────────────────────────────────────────────
     connectWs() {
       if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING))
@@ -690,12 +981,15 @@ export const useEngine = defineStore("engine", {
           tracer.log({ layer: "FE-ACTION", fn: "engine:handleEvent", msg: `状态变更: ${ev.state}`, data: { detail: ev.detail }, scope: this.anyRunning ? "start-collection" : undefined });
           if (ev.state === "running" || ev.state === "paused" || ev.state === "waiting") {
             task.running = true;
+            // 重新跑起来了：上一次的失败段不再算数
+            if (ev.state === "running") task.failedStage = null;
           }
           if (ev.state === "done" || ev.state === "stopped") {
             task.running = false;
             task.stopping = false;
             task.pausing = false;
             task.seamlessMode = false;
+            task.failedStage = null;
             this.loadResults(task.platform);
             if (ev.state === "done") {
               sound.play("done");
@@ -709,7 +1003,16 @@ export const useEngine = defineStore("engine", {
             task.pausing = false;
             task.seamlessMode = false;
             if (wasStopping || String(ev.detail ?? "").includes("被停止")) {
+              // 用户主动停的不算「异常」，不该给重试按钮
               task.state = "stopped";
+              task.failedStage = null;
+            } else {
+              // 后端 A5 会下发 failed_stage；事件里没带就去 /api/status 问一次
+              const stage = normalizeFailedStage(
+                ev.failed_stage ?? ev.failedStage,
+              );
+              if (stage) task.failedStage = stage;
+              else void this.fetchFailedStage(task.taskId);
             }
             task.errorMsg = String(ev.detail ?? "");
             this.loadResults(task.platform);

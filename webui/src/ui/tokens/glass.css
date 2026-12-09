@@ -31,6 +31,10 @@
   --accent-fg: #ffffff;
   --danger: #e5484d;
   --success: #2f9e63;
+  /* 状态色（ADR-0013）：运行中用蓝。accent 是近黑，和「选中标签」分不开 */
+  --status-running: #378add;
+  /* 日志警告色：amber-500 在浅底上偏亮，这里用更稳的琥珀 */
+  --warning: #ba7517;
 
   /* 实心主按钮：默认与 hover 成对反转（背景、文字互换，避免 hover 白底白字） */
   --btn-solid-bg: var(--accent);
@@ -74,6 +78,9 @@
   --accent-fg: #0a0a0b;
   --danger: #ff5a5f;
   --success: #4ade80;
+  /* 与 dark 下的 success / danger 一样提亮一档，保证深底可读 */
+  --status-running: #378add;
+  --warning: #e0a23a;
 
   --btn-solid-bg: var(--accent);
   --btn-solid-fg: var(--accent-fg);

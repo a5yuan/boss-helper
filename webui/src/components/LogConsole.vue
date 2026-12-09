@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
 import { useEngine, type LogEntry } from "@/stores/engine";
+import { logTone } from "@/utils/logTone";
 
 const engine = useEngine();
 const scroller = ref<HTMLElement | null>(null);
@@ -8,11 +9,13 @@ const autoScroll = ref(true);
 const copyState = ref<"idle" | "ok" | "err">("idle");
 let copyTimer: number | null = null;
 
-// 多任务时才出现「当前 / 全部」；单任务永远走「当前」分支，DOM 与原来一致
+// 开着两个以上平台才出现「当前 / 全部」；格数才是「会不会看到别的平台日志」的依据
+const multiOpen = computed(() => engine.openPlatforms.length > 1);
+
 const scope = ref<"current" | "all">("current");
 
 const displayLogs = computed<LogEntry[]>(() => {
-  if (!engine.multiTask || scope.value === "current") return engine.logs;
+  if (!multiOpen.value || scope.value === "current") return engine.logs;
   const merged: LogEntry[] = [];
   for (const id of engine.taskOrder) {
     const task = engine.tasks[id];
@@ -28,13 +31,13 @@ const platformNames = computed<Record<string, string>>(() =>
 
 /** 「全部」视图给每行加平台前缀；单任务 / 当前视图保持原文。 */
 function lineText(l: LogEntry): string {
-  if (!engine.multiTask || scope.value !== "all") return l.msg;
+  if (!multiOpen.value || scope.value !== "all") return l.msg;
   const platform = l.platform || engine.params.site;
   return `[${platformNames.value[platform] || platform}] ${l.msg}`;
 }
 
 function clearLogs() {
-  if (!engine.multiTask || scope.value === "current") {
+  if (!multiOpen.value || scope.value === "current") {
     engine.clearLogs(engine.activeTask?.taskId);
     return;
   }
@@ -50,14 +53,16 @@ watch(
   }
 );
 
-function lineClass(level: string) {
-  return (
-    {
-      error: "text-rose-500",
-      warn: "text-amber-500",
-      info: "text-fg-muted",
-    } as Record<string, string>
-  )[level] || "text-fg-muted";
+/** 按正文前缀 + level 分级上色，规则见 utils/logTone.ts。 */
+const toneClass: Record<string, string> = {
+  success: "log-tone-success",
+  warning: "log-tone-warning",
+  error: "log-tone-error",
+  normal: "text-fg-muted",
+};
+
+function lineClass(l: LogEntry) {
+  return toneClass[logTone(l.level, l.msg)] || "text-fg-muted";
 }
 
 function onScroll() {
@@ -113,7 +118,7 @@ const copyLabel = {
     <div class="flex items-center justify-between px-4 py-2.5 border-b border-bg-border">
       <span class="text-sm font-semibold text-fg">实时日志</span>
       <div class="flex items-center gap-3">
-        <div v-if="engine.multiTask" class="flex gap-0.5 bg-bg-base/60 border border-bg-border rounded-lg p-0.5">
+        <div v-if="multiOpen" class="flex gap-0.5 bg-bg-raised border border-bg-border rounded-lg p-0.5">
           <button
             type="button"
             data-log-scope="current"
@@ -160,7 +165,7 @@ const copyLabel = {
         v-for="l in displayLogs"
         :key="l.id"
         class="whitespace-pre-wrap break-words animate-fade-in"
-        :class="lineClass(l.level)"
+        :class="lineClass(l)"
       >{{ lineText(l) }}</div>
       <div v-if="!displayLogs.length" class="text-fg-subtle text-sm font-sans">
         暂无日志，点击「启动助手」后这里会实时滚动输出。

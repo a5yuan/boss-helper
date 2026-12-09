@@ -100,11 +100,11 @@ class TestFillByPlatform(unittest.TestCase):
 
     def setUp(self):
         server_app._ai_fills.clear()
-        server_app._latest_fill_id = None
+        server_app._latest_fill_ids.clear()
 
     def tearDown(self):
         server_app._ai_fills.clear()
-        server_app._latest_fill_id = None
+        server_app._latest_fill_ids.clear()
 
     @staticmethod
     def _plan(eid: str) -> dict:
@@ -125,6 +125,7 @@ class TestFillByPlatform(unittest.TestCase):
                 mock.patch.object(server_app, "session") as sess:
             runtime.return_value = mock.Mock(tracker=mock.Mock())
             sess.running = False
+            sess.running_for.return_value = False
             sess.params.return_value = {}
             res = server_app.api_ai_fill(body)
             task_id = res.get("task_id")
@@ -165,6 +166,79 @@ class TestFillByPlatform(unittest.TestCase):
             res = self._run_fill(root, server_app.AiFillBody(file="jobs_x.json"), dispatched)
         self.assertTrue(res["ok"])
         self.assertEqual([it["encrypt_job_id"] for it in dispatched[0]], ["e-boss"])
+
+
+class TestFillPlatformParallelism(unittest.TestCase):
+    """填充的互斥只在同平台内成立：BOSS 在采不该挡住小红书的填充。"""
+
+    def setUp(self):
+        server_app._ai_fills.clear()
+        server_app._latest_fill_ids.clear()
+
+    def tearDown(self):
+        server_app._ai_fills.clear()
+        server_app._latest_fill_ids.clear()
+
+    @staticmethod
+    def _plan(eid: str) -> dict:
+        return {"summary": {}, "items": [{
+            "encrypt_job_id": eid, "security_id": "", "title": eid,
+            "greeting": "您好", "status": "planned", "dispatch": "todo",
+        }]}
+
+    def _call(self, root, body, running_platforms):
+        def fake_dispatch(items, **kwargs):
+            return {"ok": 0, "failed": 0, "skipped": 0,
+                    "total": len(items), "outcomes": []}
+
+        class FakeSession:
+            def running_for(self, platform):
+                return platform in running_platforms
+
+            def params(self, task_id=None):
+                return {}
+
+        with mock.patch.object(server_app, "get_config", side_effect=_fake_config(root)), \
+                mock.patch.object(server_app, "get_runtime") as runtime, \
+                mock.patch("src.ai.dispatch.dispatch", side_effect=fake_dispatch), \
+                mock.patch.object(server_app, "session", FakeSession()):
+            runtime.return_value = mock.Mock(tracker=mock.Mock())
+            res = server_app.api_ai_fill(body)
+            if res.get("task_id"):
+                for _ in range(100):
+                    state = server_app._fill_state(res["task_id"])
+                    if state and state.get("finished"):
+                        break
+                    time.sleep(0.02)
+        return res
+
+    def test_boss_running_does_not_block_xhs_fill(self):
+        with tempfile.TemporaryDirectory() as root:
+            _write_json(os.path.join(root, "xhs", "ai_plan_x.json"), self._plan("e-xhs"))
+            res = self._call(root, server_app.AiFillBody(file="jobs_x.json", platform="xhs"),
+                             {"boss"})
+        self.assertTrue(res["ok"], res)
+
+    def test_same_platform_collect_blocks_fill(self):
+        with tempfile.TemporaryDirectory() as root:
+            _write_json(os.path.join(root, "xhs", "ai_plan_x.json"), self._plan("e-xhs"))
+            res = self._call(root, server_app.AiFillBody(file="jobs_x.json", platform="xhs"),
+                             {"xhs"})
+        self.assertFalse(res["ok"])
+        self.assertIn("采集", res["error"])
+
+    def test_fill_running_only_blocks_same_platform(self):
+        with tempfile.TemporaryDirectory() as root:
+            _write_json(os.path.join(root, "xhs", "ai_plan_x.json"), self._plan("e-xhs"))
+            _write_json(os.path.join(root, "boss", "ai_plan_x.json"), self._plan("e-boss"))
+            # xhs 已有一条填充在跑
+            server_app._ai_fills.setdefault("xhs", {})["fill-live"] = {
+                "running": True, "platform": "xhs"}
+            xhs = self._call(root, server_app.AiFillBody(file="jobs_x.json", platform="xhs"), set())
+            boss = self._call(root, server_app.AiFillBody(file="jobs_x.json", platform="boss"), set())
+        self.assertFalse(xhs["ok"])
+        self.assertIn("填充", xhs["error"])
+        self.assertTrue(boss["ok"], boss)
 
 
 if __name__ == "__main__":

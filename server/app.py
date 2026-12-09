@@ -178,22 +178,24 @@ def api_save_config(body: ConfigBody):
 
 
 @app.get("/api/start-params")
-def api_get_start_params():
-    """返回已保存的运行参数（从 config.yaml 读取）。"""
-    return load_start_params()
+def api_get_start_params(platform: str | None = None):
+    """返回某平台已保存的运行参数。``platform`` 走 query string，不传用默认平台。"""
+    return load_start_params(platform)
 
 
 @app.post("/api/start-params")
-def api_save_start_params(body: dict):
-    """保存运行参数到 config.yaml。"""
-    ok = save_start_params(body)
+def api_save_start_params(body: dict, platform: str | None = None):
+    """保存某平台的运行参数。平台取自 query ``platform``，缺省时回退到 body 里的
+    ``platform`` / ``site``，再缺省用默认平台。只写该平台段，别的平台不动。"""
+    name = str(platform or body.get("platform") or body.get("site") or "").strip() or None
+    ok = save_start_params(body, name)
     return {"ok": ok}
 
 
 @app.post("/api/start-params/reset")
-def api_reset_start_params():
-    """将运行参数重置为系统默认值。"""
-    ok = save_start_params({})
+def api_reset_start_params(platform: str | None = None):
+    """把某平台的运行参数重置为默认值。只清该平台段。"""
+    ok = save_start_params({}, platform)
     return {"ok": ok}
 
 
@@ -262,6 +264,8 @@ def api_status(task_id: str | None = None):
         "state": ctrl.state if ctrl else "idle",
         "progress": ctrl.latest_progress if ctrl else {"done": 0, "total": 0, "stats": {}},
         "pending_action": ctrl.pending_action if ctrl else None,
+        # 失败段（collect / screen / fill / None），供前端判断「重试」只重跑哪一段
+        "failed_stage": getattr(ctrl, "failed_stage", None) if ctrl else None,
     }
 
 
@@ -694,12 +698,28 @@ class AiGreetingBody(BaseModel):
     platform: str = ""
 
 
-_ai_fills: dict[str, dict] = {}
-_latest_fill_id: str | None = None
+# 批量填充状态按平台隔离：platform -> fill_id -> state。
+# 同平台的填充互斥（一个浏览器窗口只能点一份计划），不同平台可以并行。
+_ai_fills: dict[str, dict[str, dict]] = {}
+# 每平台最近一次 fill_id，供不带 task_id 的状态查询兜底。
+_latest_fill_ids: dict[str, str] = {}
 
 
-def _fill_state(task_id: str | None = None) -> dict | None:
-    return _ai_fills.get(task_id or _latest_fill_id or "")
+def _fill_state(task_id: str | None = None, platform: str | None = None) -> dict | None:
+    """取填充状态。带 task_id 时（唯一）跨平台都能查到；不带时取该平台最近一次。"""
+    if task_id:
+        for bucket in _ai_fills.values():
+            if task_id in bucket:
+                return bucket[task_id]
+        return None
+    plat = platform or DEFAULT_PLATFORM
+    fill_id = _latest_fill_ids.get(plat)
+    return _ai_fills.get(plat, {}).get(fill_id) if fill_id else None
+
+
+def _platform_fill_running(platform: str) -> bool:
+    """该平台是否有填充在跑。只在同平台内互斥。"""
+    return any(state.get("running") for state in _ai_fills.get(platform, {}).values())
 
 
 def _ai_plan_path(file_name: str, platform: str | None = None) -> str:
@@ -785,13 +805,15 @@ def api_ai_greeting(body: AiGreetingBody):
 @app.post("/api/ai/fill")
 def api_ai_fill(body: AiFillBody):
     """批量填充：逐条点「立即沟通」并把招呼语填进输入框（不发送）。"""
-    if session.running:
-        return {"ok": False, "error": "采集任务运行中，先停下再填充"}
-    if any(state.get("running") for state in _ai_fills.values()):
-        return {"ok": False, "error": "批量填充已在运行"}
+    platform = (body.platform or "").strip() or DEFAULT_PLATFORM
+    # 同平台的采集与填充会抢同一个浏览器窗口，必须互斥；不同平台各用各的窗口，允许并行。
+    if session.running_for(platform):
+        return {"ok": False, "error": f"{_platform_label(platform)}采集任务运行中，先停下再填充"}
+    # 「批量填充已在运行」也只在同平台内成立。
+    if _platform_fill_running(platform):
+        return {"ok": False, "error": f"{_platform_label(platform)}批量填充已在运行"}
     from src.ai.dispatch import dispatch
     from src.ai.pipeline import load_plan, save_plan
-    platform = (body.platform or "").strip() or DEFAULT_PLATFORM
     try:
         path = _ai_plan_path(body.file, platform)
         plan = load_plan(path)
@@ -805,12 +827,12 @@ def api_ai_fill(body: AiFillBody):
     if not items:
         return {"ok": False, "error": "计划里没有待填充的岗位"}
 
-    global _latest_fill_id
     fill_id = f"fill-{uuid.uuid4().hex[:10]}"
-    state = {"task_id": fill_id, "running": True, "done": 0, "total": len(items),
-             "ok": 0, "failed": 0, "log": [], "error": "", "finished": False}
-    _ai_fills[fill_id] = state
-    _latest_fill_id = fill_id
+    state = {"task_id": fill_id, "platform": platform, "running": True, "done": 0,
+             "total": len(items), "ok": 0, "failed": 0, "log": [], "error": "",
+             "failed_stage": None, "finished": False}
+    _ai_fills.setdefault(platform, {})[fill_id] = state
+    _latest_fill_ids[platform] = fill_id
 
     def _run():
         def _log(msg):
@@ -831,6 +853,7 @@ def api_ai_fill(body: AiFillBody):
             save_plan(plan, path)
         except Exception as exc:  # noqa: BLE001
             state["error"] = str(exc)
+            state["failed_stage"] = "fill"
             tracer.entry("app.py:api_ai_fill", "批量填充失败", {"error": str(exc)}, scope="error")
         finally:
             state["running"] = False
@@ -841,12 +864,13 @@ def api_ai_fill(body: AiFillBody):
 
 
 @app.get("/api/ai/fill/status")
-def api_ai_fill_status(task_id: str | None = None):
-    state = _fill_state(task_id)
+def api_ai_fill_status(task_id: str | None = None, platform: str | None = None):
+    state = _fill_state(task_id, platform)
     if not state:
         # 与历史响应保持一致：ok 是成功条数，不是布尔值
         return {"ok": 0, "task_id": None, "running": False, "done": 0, "total": 0,
-                "failed": 0, "log": [], "error": "", "finished": False}
+                "failed": 0, "log": [], "error": "", "failed_stage": None,
+                "finished": False}
     return {"ok": True, **state}
 
 

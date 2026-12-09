@@ -315,34 +315,86 @@ def save_config(browser_type="chrome", browser_path=None, output_dir=None):
 
 
 # ── StartParams 持久化 ──────────────────────────────────────────────────────────
+#
+# 按平台分段存：``start_params: {boss: {...}, xhs: {...}, zhaopin: {...}}``。
+# 旧格式是单段扁平字典（和平台无关，只有一份），读到时按「最后用的平台」
+# （``site`` 字段）迁移成新格式，不丢任何已填的值；迁移写回文件，只发生一次。
 
-def load_start_params() -> dict:
-    """从 config.yaml 读取已保存的运行参数，缺失字段用默认值。"""
+# 允许持久化的字段。既是写入白名单，也是判断「单段旧格式」的依据：
+# 新格式的键是平台名，不会命中这些参数名。
+START_PARAM_KEYS = {
+    "count", "browser_type", "site", "safe_mode", "fast", "speed", "new_chrome",
+    "tag", "keyword_search", "query", "city_code", "city_name",
+    "salary_min", "salary_max", "tag_sync", "onboarding_completed",
+    "job_type", "degrees", "experience", "salary_fuzzy",
+}
+
+START_PARAM_DEFAULTS = {
+    "count": 20,
+    "browser_type": "chrome",
+    "site": DEFAULT_PLATFORM,
+    "safe_mode": True,
+    "fast": False,
+    "speed": "slow",
+    "new_chrome": False,
+    "tag": None,
+    "keyword_search": True,
+    "query": "",
+    "city_code": None,
+    "city_name": None,
+    "salary_min": None,
+    "salary_max": None,
+    "tag_sync": True,
+    "onboarding_completed": False,
+    "job_type": "",
+    "degrees": [],
+    "experience": [],
+    "salary_fuzzy": False,
+}
+
+
+def _write_yaml(cfg: dict) -> bool:
+    """整份配置写回 config.yaml。"""
+    try:
+        import yaml
+        with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+            yaml.safe_dump(cfg, f, allow_unicode=True, sort_keys=False)
+        return True
+    except Exception as exc:  # noqa: BLE001
+        _dt("_write_yaml", "写配置失败", {"error": str(exc)}, scope="error")
+        return False
+
+
+def _start_params_by_platform(cfg: dict) -> tuple[dict, bool]:
+    """把 ``start_params`` 归一成 ``{platform: params}``。
+
+    返回 ``(section, migrated)``：``migrated=True`` 表示读到的是旧单段格式，
+    已就地转成按平台分段（尚未写回文件，由调用方决定是否落盘）。
+    """
+    section = cfg.get("start_params")
+    if not isinstance(section, dict) or not section:
+        return {}, False
+    # 顶层出现任一参数名 = 旧单段格式。新格式的键是平台名（boss/xhs/...）。
+    if any(k in START_PARAM_KEYS for k in section):
+        owner = str(section.get("site") or DEFAULT_PLATFORM).strip() or DEFAULT_PLATFORM
+        return {owner: dict(section)}, True
+    return section, False
+
+
+def load_start_params(platform: str | None = None) -> dict:
+    """读取某平台的运行参数，缺失字段用默认值。不传平台时用默认平台。"""
+    name = str(platform or DEFAULT_PLATFORM).strip() or DEFAULT_PLATFORM
     cfg = _read_yaml()
-    saved = cfg.get("start_params", {})
-    defaults = {
-        "count": 20,
-        "browser_type": "chrome",
-        "site": DEFAULT_PLATFORM,
-        "safe_mode": True,
-        "fast": False,
-        "speed": "slow",
-        "new_chrome": False,
-        "tag": None,
-        "keyword_search": True,
-        "query": "",
-        "city_code": None,
-        "city_name": None,
-        "salary_min": None,
-        "salary_max": None,
-        "tag_sync": True,
-        "onboarding_completed": False,
-        "job_type": "",
-        "degrees": [],
-        "experience": [],
-        "salary_fuzzy": False,
-    }
-    result = defaults.copy()
+    section, migrated = _start_params_by_platform(cfg)
+    if migrated:
+        # 迁移只做一次：把新格式写回文件，下次读到就是分段的了。
+        cfg["start_params"] = section
+        _write_yaml(cfg)
+    saved = section.get(name)
+    if not isinstance(saved, dict):
+        saved = {}
+    result = dict(START_PARAM_DEFAULTS)
+    result["site"] = name
     for k, v in saved.items():
         if k in result:
             result[k] = v
@@ -352,28 +404,18 @@ def load_start_params() -> dict:
     return result
 
 
-def save_start_params(params: dict) -> bool:
-    """把运行参数写入 config.yaml（保留其他区段不动）。"""
+def save_start_params(params: dict, platform: str | None = None) -> bool:
+    """把某平台的运行参数写入 config.yaml，其他平台段原样保留。"""
     try:
-        import yaml
+        import yaml  # noqa: F401  （确认 yaml 可用，实际写入在 _write_yaml）
     except Exception:
         return False
+    name = str(platform or DEFAULT_PLATFORM).strip() or DEFAULT_PLATFORM
     cfg = _read_yaml()
-    # 只写已知字段，避免污染
-    allowed = {
-        "count", "browser_type", "site", "safe_mode", "fast", "speed", "new_chrome",
-        "tag", "keyword_search", "query", "city_code", "city_name",
-        "salary_min", "salary_max", "tag_sync", "onboarding_completed",
-        "job_type", "degrees", "experience", "salary_fuzzy",
-    }
-    filtered = {k: v for k, v in params.items() if k in allowed}
-    cfg["start_params"] = filtered
-    try:
-        with open(CONFIG_PATH, "w", encoding="utf-8") as f:
-            yaml.safe_dump(cfg, f, allow_unicode=True, sort_keys=False)
-        return True
-    except Exception:
-        return False
+    section, _ = _start_params_by_platform(cfg)
+    section[name] = {k: v for k, v in params.items() if k in START_PARAM_KEYS}
+    cfg["start_params"] = section
+    return _write_yaml(cfg)
 
 
 def save_ai_resumes(entries: list, default_resume: str | None = None) -> bool:

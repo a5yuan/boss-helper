@@ -247,6 +247,65 @@ function taskQuery(taskId?: string): string {
   return taskId ? `?task_id=${encodeURIComponent(taskId)}` : "";
 }
 
+/**
+ * 运行参数按平台存之后，三件 `/api/start-params` 都要带平台。
+ *
+ * 后端还在升级的过渡期会忽略这个参数、返回全局那份 —— 前端仍按平台缓存，
+ * 行为退化成「各平台初值一样」，不会互相覆盖用户已填的值。
+ */
+function platformQuery(platform?: string): string {
+  return platform ? `?platform=${encodeURIComponent(platform)}` : "";
+}
+
+// ---- AI 筛选 / 填充（异常标签「重试」只重跑失败段）----
+
+export interface AiScreenBody {
+  /** 要筛选的采集结果文件名（jobs_*.json）；缺省取最新 */
+  file?: string;
+  limit?: number;
+  /** 重试筛选时必须置 true，否则会复用上一次的失败缓存 */
+  force?: boolean;
+  platform?: string;
+}
+
+export interface AiScreenResult {
+  ok: boolean;
+  error?: string;
+  file?: string;
+  summary?: string;
+  items?: any[];
+  log?: string[];
+}
+
+export interface AiFillBody {
+  file?: string;
+  browser_type?: string;
+  platform?: string;
+  limit?: number;
+  gap_min?: number;
+  gap_max?: number;
+}
+
+export interface AiFillResult {
+  ok: boolean;
+  error?: string;
+  total?: number;
+  task_id?: string;
+}
+
+/** 注意：`ok` 在后端同时被用作「成功条数」，有状态时是数字。 */
+export interface AiFillStatus {
+  ok: number | boolean;
+  task_id?: string;
+  running: boolean;
+  done: number;
+  total: number;
+  failed: number;
+  log: string[];
+  error: string | null;
+  finished: boolean;
+}
+
 export const api = {
   getPlatforms: () =>
     jsonFetch<{ ok: boolean; platforms: PlatformInfo[] }>("/api/platforms"),
@@ -264,9 +323,14 @@ export const api = {
   resume: (taskId?: string) =>
     jsonFetch<{ ok: boolean }>("/api/resume" + taskQuery(taskId), { method: "POST" }),
   getStatus: (taskId?: string) =>
-    jsonFetch<{ running: boolean; state: string; progress: any; pending_action: any }>(
-      "/api/status" + taskQuery(taskId)
-    ),
+    jsonFetch<{
+      running: boolean;
+      state: string;
+      progress: any;
+      pending_action: any;
+      /** 失败段（ADR-0013）；老后端没有这个字段 */
+      failed_stage?: string;
+    }>("/api/status" + taskQuery(taskId)),
   ack: (payload = "", taskId?: string) =>
     jsonFetch<{ ok: boolean }>("/api/ack" + taskQuery(taskId), {
       method: "POST",
@@ -297,15 +361,37 @@ export const api = {
       "/api/config",
       { method: "POST", body: JSON.stringify(body) }
     ),
-  getStartParams: () =>
-    jsonFetch<Partial<StartParams>>("/api/start-params"),
-  saveStartParams: (params: Partial<StartParams>) =>
-    jsonFetch<{ ok: boolean }>(
-      "/api/start-params",
-      { method: "POST", body: JSON.stringify(params) }
+  getStartParams: (platform?: string) =>
+    jsonFetch<Partial<StartParams>>("/api/start-params" + platformQuery(platform)),
+  /** 平台同时放 query 和 body：后端在哪一边读都能生效。 */
+  saveStartParams: (params: Partial<StartParams>, platform?: string) =>
+    jsonFetch<{ ok: boolean }>("/api/start-params" + platformQuery(platform), {
+      method: "POST",
+      body: JSON.stringify(platform ? { ...params, platform } : params),
+    }),
+  resetStartParams: (platform?: string) =>
+    jsonFetch<{ ok: boolean }>("/api/start-params/reset" + platformQuery(platform), {
+      method: "POST",
+    }),
+
+  // ---- AI 筛选 / 填充 ----
+
+  aiScreen: (body: AiScreenBody) =>
+    jsonFetch<AiScreenResult>("/api/ai/screen", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  aiFill: (body: AiFillBody) =>
+    jsonFetch<AiFillResult>("/api/ai/fill", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  aiFillStatus: (taskId: string) =>
+    jsonFetch<AiFillStatus>(
+      `/api/ai/fill/status?task_id=${encodeURIComponent(taskId)}`,
     ),
-  resetStartParams: () =>
-    jsonFetch<{ ok: boolean }>("/api/start-params/reset", { method: "POST" }),
 
   // ---- AI 配置（设置弹窗）----
 

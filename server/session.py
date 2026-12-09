@@ -68,6 +68,7 @@ def ai_after_collect(ctrl, source_path: str | None,
         return
     except AuthError as exc:
         # 密钥错了重试也没用，指回设置页；采集结果原样保留
+        ctrl.failed_stage = "screen"
         tracer.entry("session.py:ai_after_collect", "AI 鉴权失败", {"error": str(exc)}, scope="error")
         ctrl.log("[AI] 密钥无效或无权访问，筛选已中止（采集结果已保留）", level="error")
         return
@@ -75,10 +76,12 @@ def ai_after_collect(ctrl, source_path: str | None,
         # client 已经退避重试过 max_retries 次，这里不退让，直接降级。
         # 用户日志用 info：降级不是失败，采集是成功的，红色错误会误导。
         # tracer 仍记 error：它是给排查和异常率统计用的，静默才是真问题。
+        ctrl.failed_stage = "screen"
         tracer.entry("session.py:ai_after_collect", "AI 服务不可用", {"error": str(exc)}, scope="error")
         ctrl.log("[AI] 模型服务暂时不可用，本次只采集不筛选")
         return
     except Exception as exc:  # noqa: BLE001
+        ctrl.failed_stage = "screen"
         tracer.entry("session.py:ai_after_collect", "AI 筛选失败", {"error": str(exc)}, scope="error")
         ctrl.log(f"[AI] 筛选失败: {exc}", level="error")
         return
@@ -101,6 +104,7 @@ def ai_after_collect(ctrl, source_path: str | None,
 
         ctrl.log(f"[AI] 填充完成: 成功 {stats['ok']} / 失败 {stats['failed']} / 跳过 {stats['skipped']}")
     except Exception as exc:  # noqa: BLE001
+        ctrl.failed_stage = "fill"
         tracer.entry("session.py:ai_after_collect", "AI 填充失败", {"error": str(exc)}, scope="error")
         ctrl.log(f"[AI] 填充失败: {exc}", level="error")
 
@@ -194,7 +198,9 @@ class Session:
     def _snapshot_for(task_id: str, ctrl: GuiController, platform: str) -> list[dict]:
         """单个任务的 status / progress / need_action 快照，全部带 task_id 与平台。"""
         events = [
-            {"type": "status", "state": ctrl.state, "platform": platform, "task_id": task_id},
+            {"type": "status", "state": ctrl.state,
+             "failed_stage": getattr(ctrl, "failed_stage", None),
+             "platform": platform, "task_id": task_id},
             {"type": "progress", **ctrl.latest_progress, "platform": platform, "task_id": task_id},
         ]
         if ctrl.pending_action:

@@ -10,7 +10,7 @@ class BaseController:
     def progress(self, done, total, stats=None):
         pass
 
-    def status(self, state, detail=None):
+    def status(self, state, detail=None, failed_stage=None):
         pass
 
     def wait_user(self, reason, kind="confirm"):
@@ -47,6 +47,9 @@ class GuiController(BaseController):
         self.latest_progress = {"done": 0, "total": 0, "stats": {}}
         self.state = "idle"
         self.pending_action = None
+        # 失败发生在哪一段：collect / screen / fill / None。
+        # 采集线程直接报 error 时默认归为 collect；AI 筛选/填充失败由 session 显式标注。
+        self.failed_stage = None
 
     def log(self, msg="", level="info", end="\n"):
         text = str(msg)
@@ -63,9 +66,15 @@ class GuiController(BaseController):
         import server.tracer as dt
         dt.tracer.internal("control.py:GuiController.progress", "进度更新", {"done": done, "total": total}, scope="collect-start")
 
-    def status(self, state, detail=None):
+    def status(self, state, detail=None, failed_stage=None):
+        # 显式给了失败段就用它；没给、又切到 error，说明是采集链路自己报的错。
+        if failed_stage is not None:
+            self.failed_stage = failed_stage
+        elif state == "error" and self.failed_stage is None:
+            self.failed_stage = "collect"
         self.state = state
-        self.events.put({"type": "status", "state": state, "detail": detail})
+        self.events.put({"type": "status", "state": state, "detail": detail,
+                         "failed_stage": self.failed_stage})
         import server.tracer as dt
         dt.tracer.internal("control.py:GuiController.status", f"状态切换: {state}", {"detail": str(detail)[:200] if detail else None}, scope="collect-start")
 

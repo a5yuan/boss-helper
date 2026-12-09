@@ -186,23 +186,39 @@ onBeforeUnmount(() => {
           <line x1="12" y1="17" x2="12.01" y2="17" />
         </svg>
       </button>
+      <!-- 顶栏统一：胶囊（统计/主题）、26×26 方形图标（设置）、不可点的状态胶囊（连接） -->
       <button
-        class="text-[12px] px-3 py-1.5 rounded-full border border-bg-border text-fg-muted hover:text-fg hover:bg-bg-raised transition-colors"
+        class="flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-full border border-bg-border text-fg-muted hover:text-fg hover:bg-bg-raised transition-colors shrink-0"
         title="投递统计：按时间看投递量、成功率和热力图"
         @click="openStats"
       >
-        投递统计
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="13"
+          height="13"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 7v5l3 2" />
+        </svg>
+        <span>投递统计</span>
       </button>
       <button
-        class="w-8 h-8 rounded-full border border-bg-border text-fg-muted hover:text-fg hover:bg-bg-raised transition-colors flex items-center justify-center shrink-0"
+        class="w-[26px] h-[26px] rounded-md border border-bg-border text-fg-muted hover:text-fg hover:bg-bg-raised transition-colors flex items-center justify-center shrink-0"
         title="设置"
         aria-label="设置"
         @click="openSettingsAt('model')"
       >
         <svg
           xmlns="http://www.w3.org/2000/svg"
-          width="15"
-          height="15"
+          width="14"
+          height="14"
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
@@ -218,16 +234,54 @@ onBeforeUnmount(() => {
         </svg>
       </button>
       <button
-        class="text-[12px] px-3 py-1.5 rounded-full border border-bg-border text-fg-muted hover:text-fg transition-colors"
+        class="flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-full border border-bg-border text-fg-muted hover:text-fg hover:bg-bg-raised transition-colors shrink-0"
+        :title="mode === 'light' ? '切换到深色' : '切换到浅色'"
         @click="toggle"
       >
-        {{ mode === "light" ? "深色" : "浅色" }}
+        <svg
+          v-if="mode === 'light'"
+          xmlns="http://www.w3.org/2000/svg"
+          width="13"
+          height="13"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+        </svg>
+        <svg
+          v-else
+          xmlns="http://www.w3.org/2000/svg"
+          width="13"
+          height="13"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <circle cx="12" cy="12" r="4.5" />
+          <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+        </svg>
+        <span>{{ mode === "light" ? "深色" : "浅色" }}</span>
       </button>
+      <!-- 连接状态：状态位，不可点 -->
       <span
-        class="text-[11px] px-2.5 py-1 rounded-full"
-        :class="engine.wsConnected ? 'bg-emerald-500/15 text-emerald-500' : 'bg-bg-raised text-fg-subtle'"
+        class="flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-full shrink-0"
+        :class="engine.wsConnected ? 'bg-emerald-500/15 text-emerald-600' : 'bg-bg-raised text-fg-subtle'"
+        title="与本地后端的实时连接"
       >
-        {{ engine.wsConnected ? "● 已连接" : "○ 未连接" }}
+        <span
+          class="w-1.5 h-1.5 rounded-full shrink-0"
+          :class="engine.wsConnected ? 'bg-emerald-500' : 'bg-fg-subtle'"
+        ></span>
+        {{ engine.wsConnected ? "已连接" : "未连接" }}
       </span>
     </header>
 

@@ -52,6 +52,17 @@
 }
 
 @layer components {
+  /* 日志按级别上色（utils/logTone.ts 决定用哪个） */
+  .log-tone-success {
+    color: var(--success);
+  }
+  .log-tone-warning {
+    color: var(--warning);
+  }
+  .log-tone-error {
+    color: var(--danger);
+  }
+
   /* 毛玻璃卡片：应用内主要表面（ConfigPanel / ControlBar / 日志 / 结果都用它） */
   .card {
     border-radius: 1rem;

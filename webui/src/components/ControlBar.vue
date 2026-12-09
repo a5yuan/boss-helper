@@ -2,6 +2,8 @@
 import { computed } from "vue";
 import { useEngine } from "@/stores/engine";
 import { useLocalStorage } from "@/composables/useLocalStorage";
+import StatusDot from "@/components/StatusDot.vue";
+import { tabVisual } from "@/utils/platformTabs";
 
 defineProps<{
   tab: "logs" | "results";
@@ -22,18 +24,22 @@ const statsCollapsed = useLocalStorage<boolean>(
 
 const stats = computed(() => engine.progress.stats || {});
 
-const stateColor = computed(
-  () =>
-    ({
-      idle: "bg-fg-subtle",
-      running: "bg-brand animate-pulse-ring",
-      paused: "bg-amber-500 animate-pulse-ring",
-      waiting: "bg-amber-500 animate-pulse-ring",
-      done: "bg-emerald-500",
-      stopped: "bg-fg-subtle",
-      error: "bg-rose-500",
-    } as Record<string, string>)[engine.state] || "bg-fg-subtle"
-);
+/** 状态点：运行中蓝呼吸 / 已完成绿 / 异常红环 / 空闲灰。 */
+const dotVisual = computed(() => tabVisual(engine.activeTask));
+
+/** 异常时按钮文字跟着失败段走；没有段就明确说「重试整条」。 */
+const retryLabel = computed(() => {
+  const stage = engine.activeTask?.failedStage;
+  if (stage === "screen") return "↻ 重试筛选";
+  if (stage === "fill") return "↻ 重试填充";
+  return "↻ 重试";
+});
+const retryHint = computed(() => {
+  const stage = engine.activeTask?.failedStage;
+  if (stage === "screen") return "只重跑 AI 筛选，不重新采集";
+  if (stage === "fill") return "只重跑批量填充，不重新采集";
+  return "后端未提供失败段，将重试整条任务";
+});
 
 const metrics = [
   { k: "success", label: "成功", cls: "text-emerald-500" },
@@ -56,13 +62,16 @@ function openReview() {
 
 <template>
   <div id="control-bar-main" class="card py-2.5 px-4 relative overflow-hidden">
-    <div class="flex items-center gap-4 flex-wrap sm:flex-nowrap">
-      <!-- Tab 切换栏 -->
-      <div id="tab-bar" class="flex gap-0.5 bg-bg-base/60 border border-bg-border rounded-lg p-0.5 shrink-0">
+    <div class="flex items-center gap-3 flex-wrap sm:flex-nowrap">
+      <!-- 视图切换 / 复核：同一凹槽里的分段控件，选中的凸起成白块 -->
+      <div
+        id="tab-bar"
+        class="flex gap-0.5 bg-bg-raised border border-bg-border rounded-lg p-0.5 shrink-0"
+      >
         <button
           type="button"
           class="px-3 py-1 rounded-md text-xs transition-colors"
-          :class="tab === 'logs' ? 'bg-brand text-bg-base font-medium' : 'text-fg-muted hover:text-fg'"
+          :class="tab === 'logs' ? 'bg-bg-panel text-fg font-medium shadow-sm' : 'text-fg-muted hover:text-fg'"
           @click="emit('update:tab', 'logs')"
         >
           实时日志
@@ -70,26 +79,27 @@ function openReview() {
         <button
           type="button"
           class="px-3 py-1 rounded-md text-xs transition-colors"
-          :class="tab === 'results' ? 'bg-brand text-bg-base font-medium' : 'text-fg-muted hover:text-fg'"
+          :class="tab === 'results' ? 'bg-bg-panel text-fg font-medium shadow-sm' : 'text-fg-muted hover:text-fg'"
           @click="emit('update:tab', 'results'); engine.loadResults()"
         >
           岗位列表
         </button>
+        <!-- 复核队列是动作不是视图：放同一凹槽里，但永远不显示“选中” -->
+        <button
+          type="button"
+          class="px-3 py-1 rounded-md text-xs transition-colors text-fg-muted hover:text-fg"
+          title="在系统浏览器中打开复核队列"
+          @click="openReview"
+        >
+          复核队列 ↗
+        </button>
       </div>
 
-      <!-- 复核队列：在系统浏览器打开，避免打断桌面窗口里的采集状态 -->
-      <button
-        type="button"
-        class="btn-ghost !py-1 !px-2.5 text-xs shrink-0"
-        title="在系统浏览器中打开复核队列"
-        @click="openReview"
-      >
-        📋 复核队列
-      </button>
+      <div class="flex-1 min-w-0"></div>
 
-      <!-- 运行状态与进度文字 -->
-      <div class="flex items-center gap-2 text-xs">
-        <span class="w-2 h-2 rounded-full" :class="stateColor"></span>
+      <!-- 运行状态与进度文字：状态不是视图，放右侧跟状态点并排 -->
+      <div class="flex items-center gap-2 text-xs shrink-0">
+        <StatusDot :visual="dotVisual" size="md" />
         <span class="font-medium text-fg-muted">
           {{ engine.statusLabel }}
           <span v-if="engine.running && engine.progress.total > 0" class="text-fg-subtle ml-1">
@@ -108,8 +118,6 @@ function openReview() {
           >· 重连中</span
         >
       </div>
-
-      <div class="flex-1 min-w-0"></div>
 
       <!-- 设置（目前只装 AI 模型一组，见 ADR-0006） -->
       <button
@@ -163,6 +171,18 @@ function openReview() {
         >
           <path d="m6 9 6 6 6-6" />
         </svg>
+      </button>
+
+      <!-- 异常重试：只重跑失败段，采集产物一条不动（ADR-0013 决策 6） -->
+      <button
+        v-if="engine.state === 'error'"
+        type="button"
+        data-retry
+        class="btn-danger !py-1 !px-2.5 text-xs shrink-0"
+        :title="retryHint"
+        @click="engine.retryStage()"
+      >
+        {{ retryLabel }}
       </button>
 
       <!-- 采集操作按钮 -->
