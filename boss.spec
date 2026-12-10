@@ -33,15 +33,21 @@ try:
     try:
         from PyInstaller.utils.win32.versioninfo import (
             VSVersionInfo, FixedFileInfo, StringFileInfo, StringTable, StringStruct,
+            VarFileInfo, VarStruct,
         )
     except ImportError:
         from PyInstaller.utils.win32.version_info import (
             VSVersionInfo, FixedFileInfo, StringFileInfo, StringTable, StringStruct,
+            VarFileInfo, VarStruct,
         )
+    # 结构必须是：一个 StringFileInfo 里包多个 StringTable（按语言），
+    # 外加 VarFileInfo(Translation) 告诉 Windows 读哪个语言块。
+    # 之前写成两个并列的 StringFileInfo + 没有 VarFileInfo → 资源畸形，
+    # 右键属性读不到版本号（字符串在文件里，但 shell 解析不出）。
     VERSION_RESOURCE = VSVersionInfo(
         ffi=FixedFileInfo(
-            filevers=(0, 2, 3, 0),     # 文件版本 0.2.2.0
-            prodvers=(0, 2, 3, 0),     # 产品版本 0.2.2.0
+            filevers=(0, 2, 3, 0),     # 文件版本 0.2.3.0
+            prodvers=(0, 2, 3, 0),     # 产品版本 0.2.3.0
             mask=0x3F,                 # 标准权限位
             flags=0x0,
             OS=0x40004,                # Win32 NT
@@ -52,7 +58,7 @@ try:
         kids=[
             StringFileInfo([
                 StringTable(
-                    "080404b0",  # 简体中文 + Unicode
+                    "080404b0",  # 简体中文 + Unicode (lang 0x0804, codepage 0x04b0)
                     [
                         StringStruct("CompanyName", COMPANY),
                         StringStruct("FileDescription", DESCRIPTION),
@@ -64,19 +70,21 @@ try:
                         StringStruct("ProductVersion", VERSION),
                     ],
                 ),
-            ]),
-            StringFileInfo([  # 备用：英文
                 StringTable(
-                    "040904e4",
+                    "040904b0",  # 英文 + Unicode (lang 0x0409, codepage 0x04b0)
                     [
                         StringStruct("CompanyName", COMPANY),
                         StringStruct("FileDescription", "YunSun Desktop Tool"),
                         StringStruct("FileVersion", VERSION),
+                        StringStruct("InternalName", APP_EXE_NAME),
+                        StringStruct("LegalCopyright", COPYRIGHT),
+                        StringStruct("OriginalFilename", APP_EXE_NAME + ".exe"),
                         StringStruct("ProductName", APP_NAME),
                         StringStruct("ProductVersion", VERSION),
                     ],
                 ),
             ]),
+            VarFileInfo([VarStruct("Translation", [0x0804, 0xb0, 0x0409, 0xb0])]),
         ],
     )
 except Exception as _e:
