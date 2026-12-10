@@ -82,6 +82,16 @@ class TestReviewMarkup(unittest.TestCase):
                       "email-result", "email-send", "email-send-hint"):
             self.assertIn(ident, self.by_id, f"缺少 #{ident}")
 
+    def test_mail_filter_is_on_by_default(self):
+        """ADR-0012 保留无邮箱的笔记，但复核页默认只显示能一键发的。
+
+        判据在列表过滤里（`state.onlyMail`），别让默认值悄悄变回 false ——
+        那样「站内联系 / 无联系方式」的笔记又会混进可投队列。
+        """
+        self.assertIn("onlyMail: true", self.html)
+        self.assertIn("btn-only-mail", self.html)
+        self.assertIn("if (state.onlyMail && !emailOf(j)) return false;", self.html)
+
     def test_script_targets_title_span_not_h3(self):
         """脚本改的必须是那个 leaf span，不能再指向带子节点的 h3。"""
         self.assertIn("$('#email-modal-title').textContent", self.html)

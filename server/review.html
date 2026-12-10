@@ -71,6 +71,8 @@
   .ai-btn{background:var(--panel2);border:1px solid var(--line);color:var(--fg);border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer}
   .ai-btn:hover{border-color:var(--ok)}
   .ai-btn[disabled]{opacity:.5;cursor:default}
+  /* 只看有邮箱：开着时高亮，一眼看出列表被过滤过 */
+  .ai-btn.mail-on{border-color:var(--ok);color:var(--ok);background:rgba(45,212,167,.10)}
   .ai-box{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:10px 0;background:var(--panel2)}
   .ai-head{display:flex;align-items:center;gap:8px;margin-bottom:6px}
   .ai-score{font-size:18px;font-weight:700;padding:0 8px;border-radius:6px;background:#2a2f3a}
@@ -113,6 +115,8 @@
     <input id="q" placeholder="搜岗位/公司/JD" style="width:170px">
     <input id="smin" type="number" placeholder="薪资≥K" style="width:88px">
     <input id="excl" placeholder="排除词" style="width:100px">
+    <button class="ai-btn mail-on" id="btn-only-mail"
+            title="只显示正文里留了邮箱的笔记（能一键发送的那批）">只看有邮箱</button>
     <div class="tabs" id="tabs">
       <div class="tab on" data-f="all">全部</div>
       <div class="tab" data-f="new">待看</div>
@@ -149,7 +153,7 @@
 
 <script>
 const $ = s => document.querySelector(s);
-const state = { jobs: [], tracking: {}, filter: 'all', q: '', smin: null, excl: '', idx: -1, list: [], files: [], file: null, platforms: [], platform: '', defaultPlatform: '', channel: 'chat' };
+const state = { jobs: [], tracking: {}, filter: 'all', q: '', smin: null, excl: '', idx: -1, list: [], files: [], file: null, platforms: [], platform: '', defaultPlatform: '', channel: 'chat', onlyMail: true };
 const ai = { items: {}, exists: false, polling: null, busy: false };
 
 // 筛选、计划读写与批量填都按当前平台
@@ -206,6 +210,9 @@ function computeList() {
   const q = state.q.trim().toLowerCase();
   const excl = state.excl.split(/[,，\s]+/).filter(Boolean).map(s => s.toLowerCase());
   state.list = state.jobs.filter(j => {
+    // ADR-0012：没留邮箱的笔记照样采、照样存，只是默认不进这个列表 ——
+    // 站内联系/无联系方式的那批需要人自己补邮箱，混在可投队列里只会误点。
+    if (state.onlyMail && !emailOf(j)) return false;
     const st = statusOf(j);
     if (state.filter !== 'all' && st !== state.filter) return false;
     if (state.smin != null && salaryMin(j.salary) < state.smin) return false;
@@ -221,8 +228,10 @@ function computeList() {
 function renderStats() {
   const counts = { new: 0, shortlisted: 0, applied: 0, skipped: 0 };
   state.jobs.forEach(j => counts[statusOf(j)]++);
+  const mailable = state.jobs.filter(j => emailOf(j)).length;
   $('#stats').innerHTML =
     `<span>共 <b>${state.jobs.length}</b></span>` +
+    `<span>有邮箱 <b>${mailable}</b></span>` +
     `<span>待看 <b>${counts.new}</b></span>` +
     `<span>收藏 <b>${counts.shortlisted}</b></span>` +
     `<span>已投 <b>${counts.applied}</b></span>` +
@@ -231,7 +240,13 @@ function renderStats() {
 
 function renderList() {
   const el = $('#list');
-  if (!state.list.length) { el.innerHTML = '<div class="empty">没有符合条件的岗位</div>'; return; }
+  if (!state.list.length) {
+    const tip = state.onlyMail
+      ? '这批笔记里没有留邮箱的（切掉「只看有邮箱」可以看站内联系 / 无联系方式的那批）'
+      : '没有符合条件的岗位';
+    el.innerHTML = `<div class="empty">${tip}</div>`;
+    return;
+  }
   el.innerHTML = state.list.map((j, i) => {
     const st = statusOf(j), sid = keyOf(j);
     const label = { new: '待看', shortlisted: '收藏', applied: '已投', skipped: '跳过' }[st];
@@ -397,6 +412,12 @@ $('#platform').onchange = e => onPlatformChange(e.target.value);
 $('#btn-ai-screen').onclick = () => aiScreen();
 $('#btn-ai-fill').onclick = () => aiFill();
 $('#btn-email-send-all').onclick = () => sendAllEmails();
+$('#btn-only-mail').onclick = () => {
+  state.onlyMail = !state.onlyMail;
+  $('#btn-only-mail').classList.toggle('mail-on', state.onlyMail);
+  state.idx = 0;
+  render();
+};
 $('#btn-email-preview').onclick = openEmailPreview;
 $('#email-close').onclick = closeEmailPreview;
 $('#email-overlay').onclick = e => { if (e.target === $('#email-overlay')) closeEmailPreview(); };
