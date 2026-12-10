@@ -232,6 +232,7 @@ def build_plan(source_path: str, limit: int | None = None, min_score: int | None
         from src.xhs.recruit import classify
 
         noise = {}
+        no_mail = {}
         for i, job in enumerate(targets):
             if i in prefiltered:
                 continue
@@ -244,12 +245,31 @@ def build_plan(source_path: str, limit: int | None = None, min_score: int | None
                     "skip_reason": "非招聘帖：" + verdict["reason"],
                     "excluded_by": "recruit_gate",
                 }
+                continue
+            # 2026-12-10 修订：没留邮箱的不进计划。采集层已经拦了，
+            # 这里兜的是存量文件（老版本采的 jobs_*.json 里还有 dm/none 那批）。
+            tier = job.get("contact_tier") or verdict.get("contact_tier")
+            if tier != "email":
+                no_mail[i] = {
+                    "verdict": "skip",
+                    "score": 0,
+                    "greeting": "",
+                    "skip_reason": "没有投递邮箱：" + (
+                        "只写了私信/评论区" if tier == "dm" else "正文无联系方式"),
+                    "excluded_by": "contact_gate",
+                }
         if noise:
             prefiltered.update(noise)
             log(f"[*] 招聘帖闸门排除 {len(noise)} 条（存量里的求职者叙事）")
             for i in noise:
                 title = (targets[i].get("title") or "?")[:24]
                 log(f"    - {title} | {noise[i]['skip_reason']}")
+        if no_mail:
+            prefiltered.update(no_mail)
+            log(f"[*] 无投递邮箱排除 {len(no_mail)} 条（存量里没有邮箱的笔记）")
+            for i in no_mail:
+                title = (targets[i].get("title") or "?")[:24]
+                log(f"    - {title} | {no_mail[i]['skip_reason']}")
 
     # ---- 逐条定简历，决定哪些要重新分析 ----
     picked = {}

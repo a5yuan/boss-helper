@@ -256,6 +256,7 @@ def run_collection(count=20, safe_mode=True, fast=False, new_chrome=False,
     fail_count = 0
     skip_count = 0
     noise_count = 0          # 判定为非招聘帖（小红书求职者叙事），未落主文件
+    no_email_count = 0       # 招聘帖但没留邮箱，进不了发送队列，同样不落主文件
     offline_count = 0        # 公司不在线、主动跳过
     online_unknown_count = 0 # 在线状态读不出、放行采集
 
@@ -867,6 +868,23 @@ def run_collection(count=20, safe_mode=True, fast=False, new_chrome=False,
                     _emit_progress()
                     continue
 
+                # 只收带邮箱的（ADR-0012 · 2026-12-10 修订）：没有地址的笔记进不了
+                # 发送队列，混在复核列表里只会误点，采集层直接不收，留 rejected 备查。
+                if verdict is not None and verdict.get("contact_tier") != "email":
+                    no_email_count += 1
+                    tier = verdict.get("contact_tier") or "none"
+                    writer.save_rejected(detail, {
+                        **verdict,
+                        "reason": "没有投递邮箱：" + (
+                            "只写了私信/评论区" if tier == "dm"
+                            else "正文无联系方式（通常在图里）"),
+                    })
+                    ctrl.log(
+                        f"  [NO EMAIL] 没有投递邮箱，已排除: {job_name[:20]} | {tier}"
+                    )
+                    _emit_progress()
+                    continue
+
                 # 投递路径分档写进记录（ADR-0012）：复核页据此打角标，
                 # email 以外的都不进批量发送队列。没有招聘帖闸门的平台
                 # （列表本身就是岗位卡片的那类）不写这两个字段，下游按缺省处理。
@@ -1009,8 +1027,9 @@ def run_collection(count=20, safe_mode=True, fast=False, new_chrome=False,
     ctrl.log(f"   JSON:   {writer.json_path}")
     ctrl.log(f"   MD:     {writer.md_path}")
     ctrl.log(f"   累计:   {len(writer.all_jobs)} 条")
-    if noise_count:
-        ctrl.log(f"   排除:   {noise_count} 条非招聘帖 -> {writer.rejected_path}")
+    if noise_count or no_email_count:
+        ctrl.log(f"   排除:   {noise_count} 条非招聘帖 / {no_email_count} 条无投递邮箱"
+                 f" -> {writer.rejected_path}")
     ctrl.log("=" * 60)
     ctrl.log(f"\n   [*] {browser_type.capitalize()} 保持运行 (端口 {browser.port})，下次可复用")
 
@@ -1027,10 +1046,10 @@ def run_collection(count=20, safe_mode=True, fast=False, new_chrome=False,
 
     result = {
         "success": success_count, "fail": fail_count, "skip": skip_count,
-        "noise": noise_count,
+        "noise": noise_count, "no_email": no_email_count,
         "offline": offline_count, "online_unknown": online_unknown_count,
         "json": writer.json_path, "md": writer.md_path, "total": len(writer.all_jobs),
-        "rejected": writer.rejected_path if noise_count else "",
+        "rejected": writer.rejected_path if (noise_count or no_email_count) else "",
         "reason": reason,
     }
     # 写一条 collect 事件（中途退出的路径也已经写过，这里是正常收尾）。
