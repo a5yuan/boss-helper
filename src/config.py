@@ -250,7 +250,12 @@ def load_config(browser_type="chrome", platform=None):
     # BOSS 的登录态在 profiles/<browser>_profile 里，必须继续认老目录
     explicit_profile = platform_cfg.get("profile_dir", "") or browser_cfg.get("profile_dir", "")
     if explicit_profile:
-        profile_dir = explicit_profile
+        # 相对路径按用户数据根解析（与 output_dir / port_file 同一口径）。
+        # 不能把相对路径原样交给浏览器：Edge 不认相对的 --user-data-dir，会退回
+        # 默认 profile；用户自己的 Edge 正开着时就直接「在现有会话中打开」然后退出，
+        # 调试端口永远起不来，采集只会报「Edge 启动失败」。
+        profile_dir = (explicit_profile if os.path.isabs(explicit_profile)
+                       else os.path.join(app_paths.data_root(), explicit_profile))
     elif platform == DEFAULT_PLATFORM:
         profile_dir = os.path.join(app_paths.profiles_root(), legacy_profile_name)
     else:

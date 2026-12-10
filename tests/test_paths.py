@@ -40,6 +40,27 @@ class TestPlatformPaths(unittest.TestCase):
         self.assertIsNone(cfg["legacy_tracking_file"])
         self.assertFalse(cfg["allow_port_scan"])
 
+    def test_relative_profile_dir_resolves_against_data_root(self):
+        """配置里写相对 profile_dir 时必须解析成绝对路径再交给浏览器。
+
+        回归用例：原样把 ``profiles/xhs_profile`` 传给 Edge，浏览器不认相对的
+        ``--user-data-dir``，退回默认 profile；用户自己的 Edge 正开着时就直接
+        「在现有会话中打开」并退出，调试端口起不来，采集报「Edge 启动失败」。
+        """
+        cfg = {"xhs": {"profile_dir": "profiles/xhs_profile"}}
+        with mock.patch("src.config._read_yaml", return_value=cfg),                 mock.patch("src.config._find_edge", return_value="C:/edge.exe"):
+            conf = config.load_config("edge", platform="xhs")
+
+        self.assertTrue(os.path.isabs(conf["profile_dir"]))
+        self.assertEqual(os.path.normpath(conf["profile_dir"]),
+                         os.path.normpath(os.path.join(PROJECT_DIR, "profiles", "xhs_profile")))
+
+    def test_absolute_profile_dir_is_left_alone(self):
+        cfg = {"xhs": {"profile_dir": "C:/自定义/profile"}}
+        with mock.patch("src.config._read_yaml", return_value=cfg),                 mock.patch("src.config._find_edge", return_value="C:/edge.exe"):
+            conf = config.load_config("edge", platform="xhs")
+        self.assertEqual(conf["profile_dir"], "C:/自定义/profile")
+
     def test_default_platform_is_boss(self):
         cfg = get_config("chrome")
         self.assertEqual(cfg["platform"], "boss")
