@@ -27,6 +27,7 @@ import src.adapters
 from src import app_paths
 from src._version import __version__
 from src.adapters.registry import create_adapter
+from src.ai.screen import channel_for_platform
 from src.config import (
     DEFAULT_PLATFORM,
     get_config,
@@ -144,6 +145,9 @@ def platform_catalog() -> list[dict]:
         # 推荐检索词（ADR-0012）：检索词直接决定来的是招聘方还是求职者，
         # 把实测有效的词下发，前端渲染成可点的标签。没有就不下发空数组。
         entry["suggested_queries"] = list(getattr(adapter, "suggested_queries", ()) or ())
+        # 投递渠道随平台下发（ADR-0009）：email 的平台（小红书）在复核页发邮件，
+        # 其余平台走站内沟通。前端据此决定显示「一键发送邮件」还是「批量填」。
+        entry["delivery_channel"] = channel_for_platform(name)
         _platform_cache.append(entry)
     return _platform_cache
 

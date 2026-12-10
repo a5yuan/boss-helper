@@ -33,6 +33,18 @@ class TestPlatformCatalog(unittest.TestCase):
         self.assertEqual(display["boss"], "BOSS 直聘")
         self.assertEqual(display["zhaopin"], "智联招聘")
 
+    def test_catalog_carries_delivery_channel(self):
+        """投递渠道随平台下发（ADR-0009）：小红书发邮件，其余走站内沟通。
+
+        复核页据此把「AI 批量填」换成「一键发送邮件」——把渠道判在服务端，
+        前端就不用自己维护一份平台名单。
+        """
+        channels = {p["name"]: p["delivery_channel"]
+                    for p in server_app.platform_catalog()}
+        self.assertEqual(channels["xhs"], "email")
+        self.assertEqual(channels["boss"], "chat")
+        self.assertEqual(channels["zhaopin"], "chat")
+
     def test_hidden_adapter_is_not_user_selectable(self):
         """fake 只给测试用，不该出现在用户能选的平台列表里。"""
         names = [p["name"] for p in server_app.platform_catalog()]

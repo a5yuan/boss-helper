@@ -92,6 +92,13 @@ def ai_after_collect(ctrl, source_path: str | None,
     if mode != "fill" or not todo:
         return
 
+    # 邮件通道（ADR-0009）：发送由人在复核页确认，这里不自动发 —— 但也绝不能
+    # 掉进下面那段站内沟通的 dispatch：那是给列表/聊天框平台的，套在笔记上必然
+    # 抛异常，于是采集明明成功却挂一条「填充失败」。到此只提示下一步去哪。
+    if (plan.get("channel") or "").strip() == "email":
+        ctrl.log(f"[AI] 邮件通道：{len(todo)} 条待发送，去复核页确认后一键发送")
+        return
+
     ctrl.log(f"[AI] 开始填充 {len(todo)} 条（只填不发）")
     try:
         runtime = get_runtime(platform, browser_type)

@@ -122,6 +122,7 @@
     </div>
     <button class="ai-btn" id="btn-ai-screen" title="按简历给这批岗位打分并生成招呼语">AI 筛选</button>
     <button class="ai-btn" id="btn-ai-fill" title="逐条点沟通并把招呼语填进输入框（不发送）">AI 批量填</button>
+    <button class="ai-btn" id="btn-email-send-all" title="把计划里带邮箱的岗位逐封发出（发送前会确认）" hidden>一键发送邮件</button>
     <button class="ai-btn" id="btn-email-preview" title="预览邮件草稿（只读示例，P4 才实现 SMTP 发送）">邮件预览</button>
   </div>
 </header>
@@ -148,7 +149,7 @@
 
 <script>
 const $ = s => document.querySelector(s);
-const state = { jobs: [], tracking: {}, filter: 'all', q: '', smin: null, excl: '', idx: -1, list: [], files: [], file: null, platforms: [], platform: '', defaultPlatform: '' };
+const state = { jobs: [], tracking: {}, filter: 'all', q: '', smin: null, excl: '', idx: -1, list: [], files: [], file: null, platforms: [], platform: '', defaultPlatform: '', channel: 'chat' };
 const ai = { items: {}, exists: false, polling: null, busy: false };
 
 // 筛选、计划读写与批量填都按当前平台
@@ -160,8 +161,24 @@ const AI_TITLES = {
 function applyAiAvailability() {
   const screenBtn = $('#btn-ai-screen');
   const fillBtn = $('#btn-ai-fill');
+  const sendAllBtn = $('#btn-email-send-all');
   screenBtn.title = AI_TITLES.screen;
   screenBtn.disabled = ai.busy;
+
+  // 投递方式跟着平台渠道走（ADR-0009）：邮件平台（小红书）没有「点沟通 → 填招呼语」
+  // 这一步，按钮露在那里只会掉进必然失败的分支；换成「一键发送邮件」。
+  const emailChannel = state.channel === 'email';
+  fillBtn.hidden = emailChannel;
+  sendAllBtn.hidden = !emailChannel;
+  if (emailChannel) {
+    const n = pendingEmailJobs().length;
+    sendAllBtn.textContent = n ? `一键发送邮件 ${n}` : '一键发送邮件';
+    sendAllBtn.disabled = ai.busy || email.busy || n === 0;
+    sendAllBtn.title = n
+      ? `把计划里这 ${n} 条带邮箱的岗位逐封发出（发送前确认，一封都不能撤回）`
+      : '没有带邮箱的待发岗位：先跑 AI 筛选，或这批笔记没留邮箱';
+    return;
+  }
   fillBtn.title = AI_TITLES.fill;
   fillBtn.disabled = ai.busy;
 }
@@ -379,6 +396,7 @@ $('#file').onchange = e => loadFile(e.target.value);
 $('#platform').onchange = e => onPlatformChange(e.target.value);
 $('#btn-ai-screen').onclick = () => aiScreen();
 $('#btn-ai-fill').onclick = () => aiFill();
+$('#btn-email-send-all').onclick = () => sendAllEmails();
 $('#btn-email-preview').onclick = openEmailPreview;
 $('#email-close').onclick = closeEmailPreview;
 $('#email-overlay').onclick = e => { if (e.target === $('#email-overlay')) closeEmailPreview(); };
@@ -445,14 +463,22 @@ async function loadPlatformData() {
     $('#list').innerHTML = '<div class="empty">还没有采集数据，先跑一次采集</div>';
     $('#detail').innerHTML = '<div class="empty">选择左侧岗位开始复核</div>';
     ai.exists = false; ai.items = {};
+    applyAiAvailability();
     return;
   }
   render();
   loadAiPlan();
 }
 
+/** 平台 → 投递渠道。后端随 /api/platforms 下发，取不到按站内沟通算。 */
+function channelOf(platform) {
+  const p = state.platforms.find(x => x.name === platform);
+  return (p && p.delivery_channel) || 'chat';
+}
+
 async function onPlatformChange(platform) {
   state.platform = platform;
+  state.channel = channelOf(platform);
   applyAiAvailability();
   try {
     await loadPlatformData();
@@ -468,6 +494,8 @@ async function loadAiPlan() {
     (r.items || []).forEach(it => { if (it.encrypt_job_id) ai.items[it.encrypt_job_id] = it; });
     render();
   } catch (e) { /* 没跑过就忽略 */ }
+  // 计划变了几率就变了「一键发送邮件 N」的数字；不重算按钮会停在上一次的状态
+  applyAiAvailability();
 }
 
 async function aiScreen() {
@@ -572,6 +600,79 @@ function emailOf(job) {
   return (c.emails || [])[0] || '';
 }
 
+/**
+ * 待发送的岗位：AI 计划判了 planned、还没发过（dispatch 未 done）、
+ * 且这条笔记确实留了邮箱。没留邮箱的由列表角标提示人工联系，不进批量队列。
+ */
+function pendingEmailJobs() {
+  return state.jobs.filter(j => {
+    const sid = keyOf(j);
+    if (!sid || !emailOf(j)) return false;
+    if (statusOf(j) === 'applied') return false;
+    const a = ai.items[sid];
+    if (!a || a.status !== 'planned' || a.dispatch === 'done') return false;
+    return true;
+  });
+}
+
+/** 批量发送时把弹窗换成进度面板（进度由 pollEmailTask 往里填）。 */
+function openBatchPanel(title) {
+  $('#email-overlay').hidden = false;
+  $('#email-modal-title').textContent = title;
+  $('#email-sample').hidden = true;
+  $('#email-body').innerHTML = '<div class="empty">发送中…</div>';
+}
+
+/**
+ * 一键发送：邮件通道的「投递」就是这一下。
+ * 发送闸门（重复收件人 / 同公司当天第二封 / 每日上限 / 间隔）全在后端，
+ * 前端只负责确认和展示，不复制一份阈值。
+ */
+async function sendAllEmails() {
+  if (email.busy) return;
+  const jobs = pendingEmailJobs();
+  if (!jobs.length) { toast('没有带邮箱的待发岗位，先跑 AI 筛选', 'err'); return; }
+  const NL = '\n';
+  const head = jobs.slice(0, 5)
+    .map(j => '· ' + String(j.title || '').slice(0, 20) + ' → ' + emailOf(j)).join(NL);
+  const more = jobs.length > 5 ? NL + '… 还有 ' + (jobs.length - 5) + ' 封' : '';
+  if (!confirm(`将逐封发送 ${jobs.length} 封求职邮件（每封间隔约 60 秒）：
+
+${head}${more}
+
+邮件发出不能撤回。重复收件人、同公司当天第二封、超每日上限的会被闸门拦掉。继续？`)) return;
+
+  email.busy = true;
+  applyAiAvailability();
+  openBatchPanel(`批量发送 0 / ${jobs.length}`);
+  setEmailResult('');
+  const sendBtn = $('#email-send');
+  sendBtn.disabled = true;
+  sendBtn.textContent = '批量发送中…';
+  $('#email-send-hint').textContent = '发送期间别关页面。';
+
+  try {
+    const r = await api('/api/email/send', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ file: state.file, platform: state.platform, job_ids: jobs.map(keyOf) }),
+    });
+    if (!r.ok) { setEmailResult(`<div class="email-result-bad">发送失败：${esc(r.error || '未知错误')}</div>`); return; }
+    const skipped = (r.skipped || []).filter(x => x.reason !== 'job_not_found');
+    if (skipped.length) {
+      setEmailResult(skipped.map(x => `<div class="email-result-bad">✗ ${esc(reasonText(x.reason))}</div>`).join(''));
+    }
+    if (!r.task_id) { setEmailResult('<div class="email-result-bad">发送失败：服务端没有返回任务号</div>'); return; }
+    // 一封要等一个 min_interval（默认 60 秒），10 封就 10 分钟，不能按单封的 5 分钟等
+    await pollEmailTask(r.task_id, Math.max(5, jobs.length + 2));
+  } catch (e) {
+    setEmailResult(`<div class="email-result-bad">发送失败：${esc(errText(e))}</div>`);
+  } finally {
+    email.busy = false;
+    applyAiAvailability();
+    loadPlatformData();
+  }
+}
+
 // 邮箱网页地址由后端按配置的邮箱域名给出；取不到才退回 qq
 let MAILBOX_URL = 'https://mail.qq.com/';
 
@@ -632,6 +733,8 @@ function mailboxLink(sent) {
 
 function openEmailPreview() {
   $('#email-overlay').hidden = false;
+  $('#email-modal-title').textContent = '邮件草稿预览';
+  $('#email-sample').hidden = false;
   $('#email-body').innerHTML = '<div class="empty">加载中…</div>';
   setEmailResult('');
   email.draft = null;
@@ -730,8 +833,8 @@ async function sendEmail() {
   }
 }
 
-async function pollEmailTask(taskId) {
-  const deadline = Date.now() + 5 * 60 * 1000;
+async function pollEmailTask(taskId, minutes = 5) {
+  const deadline = Date.now() + minutes * 60 * 1000;
   while (Date.now() < deadline) {
     let st;
     try {
@@ -781,6 +884,7 @@ async function boot() {
     state.platforms = p.platforms || [];
     state.defaultPlatform = state.platforms[0]?.name || '';
     state.platform = state.defaultPlatform;
+    state.channel = channelOf(state.platform);
     renderPlatformSelect();
     applyAiAvailability();
     await loadPlatformData();
