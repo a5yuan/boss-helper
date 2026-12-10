@@ -464,8 +464,26 @@ def main():
         time.sleep(5)
 
 
+def _set_app_user_model_id():
+    """给进程设唯一 AppUserModelID，任务栏才把云隼当成独立 app。
+
+    源码模式跑的是 pythonw.exe，它没有自己的 AUMID，Windows 就把任务栏按钮
+    归到「Python」这个分组、用 pythonw.exe 的蟒蛇图标 —— 光设窗口图标（
+    webview.start(icon=)）只改标题栏，**任务栏按钮不吃窗口图标，只认 AUMID 分组**。
+    早点设一个唯一 ID，任务栏就用本窗口的图标了。打包成 exe 时 exe 有独立身份，
+    这条主要是补源码模式。
+    """
+    if os.name != "nt":
+        return
+    try:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("YunSun.DesktopApp")
+    except Exception:
+        pass
+
+
 def _main_impl():
-    parser = argparse.ArgumentParser(description="BOSS 助手 GUI")
+    _set_app_user_model_id()
+    parser = argparse.ArgumentParser(description="云隼 GUI")
     parser.add_argument("--dev", action="store_true", help="强制开发模式（忽略 .env 中的 BOSS_ENV）")
     parser.add_argument("--build", action="store_true", help="构建前端（npm run build），同时以 prod 模式运行")
     parser.add_argument("--stop", action="store_true", help="停止所有 boss run_gui 进程，释放端口")
