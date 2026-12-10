@@ -21,7 +21,7 @@ block_cipher = None
 # ============================================================================
 APP_NAME = "云隼"
 APP_EXE_NAME = "云隼"
-VERSION = "0.2.3"
+VERSION = "0.3.0"
 COMPANY = "YunSun"
 COPYRIGHT = "Internal Use Only"
 DESCRIPTION = "BOSS 直聘岗位信息整理与助手工具"
@@ -46,8 +46,8 @@ try:
     # 右键属性读不到版本号（字符串在文件里，但 shell 解析不出）。
     VERSION_RESOURCE = VSVersionInfo(
         ffi=FixedFileInfo(
-            filevers=(0, 2, 3, 0),     # 文件版本 0.2.3.0
-            prodvers=(0, 2, 3, 0),     # 产品版本 0.2.3.0
+            filevers=(0, 3, 0, 0),     # 文件版本 0.2.3.0
+            prodvers=(0, 3, 0, 0),     # 产品版本 0.2.3.0
             mask=0x3F,                 # 标准权限位
             flags=0x0,
             OS=0x40004,                # Win32 NT

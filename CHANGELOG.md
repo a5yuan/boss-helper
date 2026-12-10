@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-10
+
+**⚠️ 破坏性变更：改名 + 数据目录迁移。** 应用与仓库由「BOSS 直聘助手」改名为「云隼 / yunsun」。
+
+### Changed
+
+- **改名云隼（YunSun）**：窗口标题、托盘标题、界面 header、引导、公告落款、HTML title、FastAPI title 全部换成「云隼」；header logo 从写死的「B」方块换成鹰喙品牌图标（`webui/src/assets/yunsun-icon.png`）
+- **用户数据目录 `%APPDATA%\boss-helper` → `%APPDATA%\yunsun`**：首次启动**拷贝**旧目录内容（不是移动），旧目录永不删除；拷贝校验失败则回退旧目录继续跑，不丢数据。迁移由入口显式开关 `app_paths.APP_DIR_MIGRATION_ENABLED` 控制（默认关，避免跑测试时动真实目录）
+- 仓库地址改为 `github.com/a5yuan/yunsun`；旧名 `a5yuan/boss-helper` 会 301 重定向，老版本自动更新不会断（实测 Releases API 仍返回）
+
+### Fixed
+
+- **exe 右键属性的版本号是空的**：`boss.spec` 里版本资源结构畸形（两个并列的 `StringFileInfo` + 缺 `VarFileInfo`）导致 Windows shell 读不出。改成一个 `StringFileInfo` 包中/英两个 `StringTable` + `VarFileInfo(Translation)`，现在右键属性正确显示 FileVersion / ProductName / Company / Description
+- **打包版托盘不工作**：`boss.spec` 没把 `pystray` / `PIL` 打进 hiddenimports、`yunsun.ico` 没进 datas。补上后打包版托盘正常启动
+
+### Changed（界面）
+
+- **风险告知从恐吓式黄条改成半自动口径**（ADR-0017）：主界面不再放常驻黄条，改成右下角一行「使用边界与风险 · 了解详情」小胶囊，点开弹窗展示；文案先讲「半自动」——工具只采集/筛选/预填，投递发送由用户本人在复核页点按钮完成——再说风险低、可控
+- 首次引导的卡片从「深色反色卡」改回跟主界面一致的浅色卡（原来深底 + 60% 白字看不清）；引导风险页保留强制勾选，内容换半自动口径
+
 ## [0.2.3] - 2026-12-10
 
 ### Fixed

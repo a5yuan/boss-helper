@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "yunsun"
-version = "0.2.3"
+version = "0.3.0"
 description = "Read-only browser assistant for job platforms (reads the current page only)"
 readme = "README.md"
 requires-python = ">=3.10"
