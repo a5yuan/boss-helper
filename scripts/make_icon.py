@@ -23,6 +23,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "assets", "brand", "icon-tile-1024.png")
 OUT_DIR = os.path.join(ROOT, "assets", "brand")
 ICO_PATH = os.path.join(ROOT, "yunsun.ico")
+# 白底版：透明圆角外填白。桌面快捷方式用这个 —— 透明底贴深色壁纸会「融进去」，
+# 看着像没有底板。程序窗口 / 任务栏 / 托盘仍用透明版（那些背景色由系统给）。
+ICO_WHITE_PATH = os.path.join(ROOT, "yunsun-white.ico")
 SIZES = [256, 128, 64, 48, 32, 16]
 
 
@@ -84,6 +87,13 @@ def resize_premultiplied(img: Image.Image, size: int) -> Image.Image:
     return out
 
 
+def on_white(img: Image.Image) -> Image.Image:
+    """把透明图压在纯白上，得到不透明版本（圆角外是白，不是透明）。"""
+    canvas = Image.new("RGBA", img.size, (255, 255, 255, 255))
+    canvas.alpha_composite(img)
+    return canvas
+
+
 def main() -> int:
     src = Image.open(SRC)
     master = square_master(cutout_white(src))
@@ -99,6 +109,14 @@ def main() -> int:
                      sizes=[(s, s) for s in SIZES])
     print(f"[+] {ICO_PATH} ({os.path.getsize(ICO_PATH)} bytes, "
           f"{len(SIZES)} 档)")
+
+    # 白底版：桌面快捷方式用（透明底贴深色壁纸会融进去，看着没底板）
+    white_images = {s: on_white(images[s]) for s in SIZES}
+    white_images[256].save(ICO_WHITE_PATH, format="ICO",
+                           sizes=[(s, s) for s in SIZES])
+    print(f"[+] {ICO_WHITE_PATH} ({os.path.getsize(ICO_WHITE_PATH)} bytes, "
+          f"白底 {len(SIZES)} 档)")
+
     for size in SIZES:
         print(f"    assets/brand/icon-tile-{size}.png")
     return 0

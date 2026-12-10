@@ -472,11 +472,30 @@ def _set_app_user_model_id():
     webview.start(icon=)）只改标题栏，**任务栏按钮不吃窗口图标，只认 AUMID 分组**。
     早点设一个唯一 ID，任务栏就用本窗口的图标了。打包成 exe 时 exe 有独立身份，
     这条主要是补源码模式。
+
+    光设 ID 还不够：通知气泡 / 任务栏悬浮名 会拿 AUMID 去注册表查「应用显示名」，
+    没登记就直接显示原始 ID（``YunSun.DesktopApp``）。所以在 HKCU 登记
+    DisplayName=云隼 + IconUri，这些地方才显示「云隼」而不是那串 ID。
     """
     if os.name != "nt":
         return
+    aumid = "YunSun.DesktopApp"
     try:
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("YunSun.DesktopApp")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(aumid)
+    except Exception:
+        pass
+    # 登记显示名 + 图标（HKCU，不需要管理员权限）
+    try:
+        import winreg
+
+        from src.tray import _find_icon_path
+        key_path = f"Software\\Classes\\AppUserModelId\\{aumid}"
+        with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, key_path, 0,
+                                winreg.KEY_SET_VALUE) as key:
+            winreg.SetValueEx(key, "DisplayName", 0, winreg.REG_SZ, "云隼")
+            icon_path = _find_icon_path()
+            if icon_path:
+                winreg.SetValueEx(key, "IconUri", 0, winreg.REG_SZ, icon_path)
     except Exception:
         pass
 
