@@ -680,7 +680,14 @@ def _main_impl():
     window.events.minimized += lambda: state.__setitem__("minimized", True)
     window.events.restored += lambda: state.__setitem__("minimized", False)
     window.events.closing += _on_closing
-    webview.start(_on_start)
+    # icon= 让 pywebview 的 winforms 后端把 yunsun.ico 设成窗体图标（标题栏 + 任务栏）。
+    # 源码模式跑的是 pythonw.exe，不给图标 Windows 就用 Python 的蟒蛇图标。
+    try:
+        from src.tray import _find_icon_path
+        _win_icon = _find_icon_path() or None
+    except Exception:
+        _win_icon = None
+    webview.start(_on_start, icon=_win_icon)
 
     # 窗口销毁后走到这里（托盘退出或没有托盘时直接关窗）
     _stop_services()
