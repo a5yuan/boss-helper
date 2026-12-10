@@ -117,6 +117,8 @@ a = Analysis(
         (str(SRC_DIR), "src"),
         # server/ 代码
         (str(SERVER_DIR), "server"),
+        # 托盘图标：onedir 下进 _internal/，正好对上 tray._find_icon_path() 的 _MEIPASS 查找
+        (str(PROJECT_ROOT / "boss_helper.ico"), "."),
     ],
     hiddenimports=[
         # FastAPI 全家桶
@@ -155,6 +157,15 @@ a = Analysis(
         "yaml",
         "yaml.parser",
         "yaml.scanner",
+        # 系统托盘（pystray 动态导入后端，PyInstaller 静态分析抓不到）
+        "pystray",
+        "pystray._win32",
+        "PIL",
+        "PIL.Image",
+        "PIL.ImageDraw",
+        # 自动更新用的 HTTP / 哈希
+        "hashlib",
+        "zipfile",
         # 其他常用
         "json",
         "glob",
