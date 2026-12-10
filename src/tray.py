@@ -12,16 +12,16 @@ APP_TITLE = "BOSS 直聘助手"
 
 
 def _find_icon_path() -> str:
-    """boss_helper.ico 在源码模式位于项目根；打包后若被复制到 _internal 也认。"""
+    """yunsun.ico 在源码模式位于项目根；打包后若被复制到 _internal 也认。"""
     candidates = []
     if getattr(sys, "frozen", False):
         base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(sys.executable)))
-        candidates.append(os.path.join(base, "boss_helper.ico"))
+        candidates.append(os.path.join(base, "yunsun.ico"))
         candidates.append(os.path.join(os.path.dirname(os.path.abspath(sys.executable)),
-                                       "boss_helper.ico"))
+                                       "yunsun.ico"))
     else:
         project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        candidates.append(os.path.join(project_root, "boss_helper.ico"))
+        candidates.append(os.path.join(project_root, "yunsun.ico"))
 
     for path in candidates:
         if os.path.exists(path):
@@ -30,7 +30,7 @@ def _find_icon_path() -> str:
 
 
 def _load_icon_image():
-    """优先用 boss_helper.ico；打包后图标只嵌在 exe 里时画一个同色系占位图。"""
+    """优先用 yunsun.ico；打包后图标只嵌在 exe 里时画一个同色系占位图。"""
     from PIL import Image, ImageDraw
 
     icon_path = _find_icon_path()
@@ -69,7 +69,7 @@ class TrayIcon:
                 pystray.MenuItem("退出", self._handle_quit),
             )
             self._icon = pystray.Icon(
-                "boss-helper", _load_icon_image(), self._title, menu
+                "yunsun", _load_icon_image(), self._title, menu
             )
             # run_detached：主线程归 pywebview，托盘循环自己起线程
             self._icon.run_detached()

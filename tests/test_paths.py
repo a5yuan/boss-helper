@@ -62,7 +62,7 @@ class TestFrozenPaths(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def test_app_paths_point_under_appdata(self):
-        root = os.path.join(self.appdata, "boss-helper")
+        root = os.path.join(self.appdata, "yunsun")
         self.assertEqual(app_paths.config_path(),
                          os.path.join(root, "config.yaml"))
         self.assertEqual(app_paths.default_output_dir(),
@@ -75,7 +75,7 @@ class TestFrozenPaths(unittest.TestCase):
                          os.path.join(root, ".cdp_port_boss_chrome"))
 
     def test_load_config_resolves_everything_outside_exe(self):
-        root = os.path.join(self.appdata, "boss-helper")
+        root = os.path.join(self.appdata, "yunsun")
         with mock.patch("src.config._read_yaml", return_value={}), \
                 mock.patch("src.config._find_chrome", return_value="C:/chrome.exe"):
             cfg = config.load_config("chrome", platform="boss")
@@ -100,11 +100,11 @@ class TestLegacyMigration(unittest.TestCase):
         self.appdata = os.path.join(self.tmp.name, "roaming")
         os.makedirs(self.exe)
         os.makedirs(self.appdata)
-        self.target = os.path.join(self.appdata, "boss-helper")
+        self.target = os.path.join(self.appdata, "yunsun")
         for patcher in (
             mock.patch.object(sys, "frozen", True, create=True),
             mock.patch.object(sys, "executable",
-                              os.path.join(self.exe, "BOSS直聘助手.exe")),
+                              os.path.join(self.exe, "云隼.exe")),
             mock.patch.dict(os.environ, {"APPDATA": self.appdata}),
         ):
             patcher.start()
@@ -150,6 +150,74 @@ class TestLegacyMigration(unittest.TestCase):
     def test_source_mode_is_noop(self):
         with mock.patch.object(sys, "frozen", False):
             self.assertEqual(app_paths.migrate_legacy_data(), [])
+
+
+class TestLegacyAppDirMigration(unittest.TestCase):
+    """改名 BOSS-Helper → 云隼：旧 ``%APPDATA%`` 目录要拷进新目录，且旧目录不能动。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.roaming = os.path.join(self.tmp.name, "roaming")
+        os.makedirs(self.roaming)
+        self.legacy = os.path.join(self.roaming, "boss-helper")
+        self.target = os.path.join(self.roaming, "yunsun")
+        patcher = mock.patch.dict(os.environ, {"APPDATA": self.roaming})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        # 默认关闭是为了让测试不碰真实 %APPDATA%；这里显式打开
+        patcher = mock.patch.object(app_paths, "APP_DIR_MIGRATION_ENABLED", True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        app_paths._legacy_fallback = None
+        self.addCleanup(setattr, app_paths, "_legacy_fallback", None)
+
+    def _write(self, path, text="x"):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def test_copies_legacy_dir_and_keeps_original(self):
+        self._write(os.path.join(self.legacy, "secrets.dat"), "cipher")
+        self._write(os.path.join(self.legacy, "config.yaml"), "a: 1\n")
+
+        actions = app_paths.migrate_legacy_app_dir()
+
+        self.assertTrue(os.path.isfile(os.path.join(self.target, "secrets.dat")))
+        self.assertTrue(os.path.isfile(os.path.join(self.target, app_paths.LEGACY_MARKER)))
+        self.assertTrue(os.path.isdir(self.legacy), "旧目录永不删除")
+        self.assertTrue(any("已搬迁" in a for a in actions))
+
+    def test_existing_new_dir_is_not_touched(self):
+        self._write(os.path.join(self.legacy, "config.yaml"), "old: 1\n")
+        self._write(os.path.join(self.target, "config.yaml"), "new: 1\n")
+
+        actions = app_paths.migrate_legacy_app_dir()
+
+        with open(os.path.join(self.target, "config.yaml"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "new: 1\n")
+        self.assertEqual(actions, [])
+
+    def test_no_legacy_dir_returns_empty(self):
+        self.assertEqual(app_paths.migrate_legacy_app_dir(), [])
+
+    def test_failure_falls_back_to_legacy_dir(self):
+        self._write(os.path.join(self.legacy, "secrets.dat"), "cipher")
+        with mock.patch.object(app_paths.shutil, "copytree",
+                               side_effect=OSError("磁盘满")):
+            actions = app_paths.migrate_legacy_app_dir()
+
+        self.assertTrue(any("继续使用旧目录" in a for a in actions))
+        self.assertEqual(os.path.abspath(app_paths.app_data_dir()),
+                         os.path.abspath(self.legacy),
+                         "搬不动时程序必须还能用旧数据跑")
+        self.assertFalse(os.path.exists(self.target), "半成品要清掉")
+
+    def test_disabled_by_default_does_not_touch_real_appdata(self):
+        self._write(os.path.join(self.legacy, "secrets.dat"), "cipher")
+        with mock.patch.object(app_paths, "APP_DIR_MIGRATION_ENABLED", False):
+            self.assertEqual(app_paths.migrate_legacy_app_dir(), [])
+        self.assertFalse(os.path.exists(self.target))
 
 
 if __name__ == "__main__":

@@ -19,6 +19,12 @@ import threading
 import time
 import urllib.request
 
+# 真实启动才搬迁改名前的数据目录（boss-helper → yunsun）。
+# 被测试 import 时不打开，避免跑测试去动用户真实的 %APPDATA%。
+from src import app_paths as _app_paths  # noqa: E402
+
+_app_paths.APP_DIR_MIGRATION_ENABLED = True
+
 
 # ============================================================================
 # exe 启动期 stdout/stderr 重定向
@@ -32,7 +38,7 @@ import urllib.request
 # ============================================================================
 def _setup_log_redirect():
     if getattr(sys, "frozen", False):
-        # exe 所在目录：dist\BOSS直聘助手\
+        # exe 所在目录：dist\云隼\
         exe_dir = os.path.dirname(os.path.abspath(sys.executable))
         log_path = os.path.join(exe_dir, "startup.log")
     else:
@@ -72,7 +78,7 @@ try:
     from src import __version__ as _APP_VERSION  # noqa: E402
 except Exception:
     _APP_VERSION = "0.0.0"
-    _APP_NAME = "BOSS直聘助手"
+    _APP_NAME = "云隼"
 print(f"[startup] {_APP_NAME} v{_APP_VERSION}")
 
 import uvicorn

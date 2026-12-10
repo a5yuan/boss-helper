@@ -1,4 +1,4 @@
-# BOSS-Helper
+# YunSun
 
 [简体中文](README.md) | English
 
@@ -13,7 +13,7 @@
 
 ## What is this?
 
-BOSS-Helper is a lightweight tool that runs in a **pywebview desktop window** or as a **CLI script**.
+YunSun is a lightweight tool that runs in a **pywebview desktop window** or as a **CLI script**.
 
 It connects to your existing Chrome/Edge browser via Chrome DevTools Protocol (CDP) and reads the job-card data that is already rendered on the page — without sending any requests to zhipin.com.
 
@@ -40,14 +40,14 @@ Traditional tools often rely on automated API requests to batch harvest data. In
 
 ```powershell
 # 1. Clone the repo
-git clone https://github.com/a5yuan/boss-helper.git
-cd boss-helper
+git clone https://github.com/a5yuan/yunsun.git
+cd yunsun
 
 # 2. Install Python dependencies
 pip install -r requirements.txt
 
 # 3. Install GUI dependencies
-pip install "boss-helper[gui]"
+pip install "yunsun[gui]"
 
 # 4. Run
 python run_gui.py
@@ -74,7 +74,7 @@ python main.py --new -b chrome -n 20
                    │  Chrome DevTools Protocol (CDP)
                    │  ← WebSocket
 ┌──────────────────▼──────────────────────────────────┐
-│  BOSS-Helper (CLI or pywebview)                     │
+│  YunSun (CLI or pywebview)                     │
 │   • VueExtractor    → reads job cards from DOM      │
 │   • DetailPanelReader → reads detail panel state     │
 │   • OutputWriter    → saves to jobs_*.json           │
@@ -88,7 +88,7 @@ No requests leave your machine to zhipin.com. All data exchange happens over a l
 ## Project Structure
 
 ```
-boss-helper/
+yunsun/
 ├── main.py                  # CLI entry point
 ├── run_gui.py               # Desktop GUI launcher (pywebview + uvicorn)
 ├── server/                  # FastAPI backend (serves webui + WebSocket)

@@ -1,4 +1,4 @@
-# BOSS直聘助手 依赖清单
+# 云隼 依赖清单
 # 安装：pip install -r requirements.txt
 
 # ========== 核心依赖（必须）==========

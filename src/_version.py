@@ -22,4 +22,4 @@ __version__ = "0.2.3"
 
 # 兼容常见导入习惯
 VERSION = __version__
-APP_NAME = "BOSS直聘助手"
+APP_NAME = "云隼"

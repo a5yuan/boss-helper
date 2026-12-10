@@ -10,8 +10,9 @@ import os
 import tempfile
 from ctypes import wintypes
 
-MUTEX_NAME = "Local\\BOSS-Helper-SingleInstance"
-WINDOW_TITLE_HINTS = ("BOSS 直聘助手", "BOSS直聘助手")
+MUTEX_NAME = "Local\\YunSun-SingleInstance"
+# 旧名保留一版：改名瞬间新旧两个版本可能同时存活，靠旧标题仍能互相识别
+WINDOW_TITLE_HINTS = ("云隼", "BOSS 直聘助手", "BOSS直聘助手")
 ERROR_ALREADY_EXISTS = 183
 
 
@@ -50,7 +51,7 @@ class SingleInstance:
         return True
 
     def _acquire_file(self) -> bool:
-        path = os.path.join(tempfile.gettempdir(), "boss-helper-single-instance.lock")
+        path = os.path.join(tempfile.gettempdir(), "yunsun-single-instance.lock")
         try:
             lock_file = open(path, "a+", encoding="utf-8")
         except OSError:

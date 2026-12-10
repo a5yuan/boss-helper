@@ -5,7 +5,7 @@ cd /d "%~dp0"
 rem 端口已被占用说明程序已经开着，不要起第二个实例
 powershell -NoProfile -Command "if (Get-NetTCPConnection -LocalPort 8848 -State Listen -ErrorAction SilentlyContinue) { exit 1 } else { exit 0 }" >nul 2>&1
 if errorlevel 1 (
-    echo BOSS-Helper 已经在运行了（端口 8848）
+    echo 云隼 已经在运行了（端口 8848）
     ping -n 3 127.0.0.1 >nul
     exit /b 0
 )

@@ -1,8 +1,8 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller spec for BOSS Helper GUI.
+"""PyInstaller spec for the YunSun desktop app.
 
 打包模式: onedir（文件夹，含 .exe + 依赖）
-输出目录: build/boss-helper/
+输出目录: build/yunsun/
 
 使用方式:
     pyinstaller boss.spec
@@ -19,10 +19,10 @@ block_cipher = None
 # 版本号（与 src/__version__.py 保持一致）
 # 改完记得：同步更新 src/_version.py + git tag v{VERSION}
 # ============================================================================
-APP_NAME = "BOSS直聘助手"
-APP_EXE_NAME = "BOSS直聘助手"
+APP_NAME = "云隼"
+APP_EXE_NAME = "云隼"
 VERSION = "0.2.3"
-COMPANY = "BOSS Helper"
+COMPANY = "YunSun"
 COPYRIGHT = "Internal Use Only"
 DESCRIPTION = "BOSS 直聘岗位信息整理与助手工具"
 
@@ -70,7 +70,7 @@ try:
                     "040904e4",
                     [
                         StringStruct("CompanyName", COMPANY),
-                        StringStruct("FileDescription", "BOSS Helper Desktop Tool"),
+                        StringStruct("FileDescription", "YunSun Desktop Tool"),
                         StringStruct("FileVersion", VERSION),
                         StringStruct("ProductName", APP_NAME),
                         StringStruct("ProductVersion", VERSION),
@@ -118,7 +118,7 @@ a = Analysis(
         # server/ 代码
         (str(SERVER_DIR), "server"),
         # 托盘图标：onedir 下进 _internal/，正好对上 tray._find_icon_path() 的 _MEIPASS 查找
-        (str(PROJECT_ROOT / "boss_helper.ico"), "."),
+        (str(PROJECT_ROOT / "yunsun.ico"), "."),
     ],
     hiddenimports=[
         # FastAPI 全家桶
@@ -202,7 +202,7 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon='boss_helper.ico',             # 可替换为 .ico 文件路径
+    icon='yunsun.ico',             # 可替换为 .ico 文件路径
     version=VERSION_RESOURCE,  # Windows 资源：右键属性→详细信息能看到版本/作者/公司
 )
 

@@ -209,18 +209,18 @@ class TestSecretsPath(unittest.TestCase):
         with mock.patch.dict(os.environ, {"APPDATA": r"C:\Users\someone\AppData\Roaming"}):
             self.assertEqual(secrets_store.secrets_path(),
                              os.path.join(r"C:\Users\someone\AppData\Roaming",
-                                          "boss-helper", "secrets.dat"))
+                                          "yunsun", "secrets.dat"))
 
     def test_falls_back_to_home_config_without_appdata(self):
         env = {k: v for k, v in os.environ.items() if k != "APPDATA"}
         with mock.patch.dict(os.environ, env, clear=True):
             path = secrets_store.secrets_path()
         self.assertEqual(path, os.path.join(os.path.expanduser("~"), ".config",
-                                            "boss-helper", "secrets.dat"))
+                                            "yunsun", "secrets.dat"))
 
     def test_empty_appdata_falls_back(self):
         with mock.patch.dict(os.environ, {"APPDATA": "   "}):
-            self.assertIn(os.path.join(".config", "boss-helper"), secrets_store.secrets_path())
+            self.assertIn(os.path.join(".config", "yunsun"), secrets_store.secrets_path())
 
 
 @unittest.skipUnless(sys.platform == "win32", "DPAPI 只在 Windows 上有")

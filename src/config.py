@@ -85,11 +85,14 @@ def _find_edge():
     _dt("_find_edge", "最终检测到的 Edge 路径", {"path": res})
     return res
 
-# config.yaml 的位置：源码模式在项目根，打包模式在 `%APPDATA%\boss-helper`。
+# config.yaml 的位置：源码模式在项目根，打包模式在 `%APPDATA%\yunsun`。
 CONFIG_PATH = app_paths.config_path()
 
 # 打包模式首次启动：把旧 exe 目录里的用户数据搬进 `%APPDATA%`；源码模式是空操作。
 # 必须早于任何配置读写。profile 太大只留提示，不在这里阻塞启动去拷。
+for _migration_action in app_paths.migrate_legacy_app_dir():
+    _dt("migrate_legacy_app_dir", _migration_action, scope="config")
+
 for _migration_action in app_paths.migrate_legacy_data():
     _dt("migrate_legacy_data", _migration_action, scope="config")
 
@@ -99,7 +102,7 @@ DEFAULT_PLATFORM = "boss"
 
 
 def _default_output_dir():
-    """源码模式项目内 output/；打包模式 `%APPDATA%\\boss-helper\\output`。
+    """源码模式项目内 output/；打包模式 `%APPDATA%\\yunsun\\output`。
 
     打包后必须搬出 exe 目录：自动更新会替换整个文件夹。
     """

@@ -13,7 +13,7 @@ from server import app as server_app
 from src import config
 from src.utils import secrets_store
 
-_FAKE_PATH = "C:/fake/boss-helper/secrets.dat"
+_FAKE_PATH = "C:/fake/yunsun/secrets.dat"
 
 # 假 key：形状像真的，方便断言「响应里 grep 不到它」
 _FAKE_KEY = "sk-fake-do-not-leak-9f8e7d"

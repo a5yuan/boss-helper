@@ -23,11 +23,15 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from src.collector import run_collection
+from src import app_paths as _app_paths
+
+_app_paths.APP_DIR_MIGRATION_ENABLED = True  # 真实启动才搬旧数据目录
+
+from src.collector import run_collection  # noqa: E402
 
 
 def main():
-    parser = argparse.ArgumentParser(description="BOSS-Helper 手动模式浏览器辅助工具")
+    parser = argparse.ArgumentParser(description="云隼 手动模式浏览器辅助工具")
     parser.add_argument("-n", "--count", type=int, default=20, help="目标条数（手动模式下仅记录当前页可见数）")
     parser.add_argument("--new", action="store_true", help="强制启动新浏览器（不复用）")
     parser.add_argument("-b", "--browser", type=str, default="chrome", choices=["chrome", "edge"], help="选择浏览器: chrome 或 edge (默认 chrome)")

@@ -1,4 +1,4 @@
-"""把 ``dist/BOSS直聘助手`` 打成发布 zip，并生成 ``sha256.txt``。
+"""把 ``dist/云隼`` 打成发布 zip，并生成 ``sha256.txt``。
 
 用法：
 
@@ -7,12 +7,12 @@
 
 产物：
 
-    release/BOSS直聘助手-v0.2.2.zip
+    release/云隼-v0.2.2.zip
     release/sha256.txt      # "<hash>  <zip 文件名>"，和 sha256sum 输出一致
 
 上传 GitHub Release 时**两个文件都要放 assets**：``src.update.check_latest``
 优先读 assets 里的 ``sha256.txt``（方案 a，见 docs/release.md）。
-zip 里保留顶层目录 ``BOSS直聘助手/``，用户解压即得 exe 与 ``_internal/``。
+zip 里保留顶层目录 ``云隼/``，用户解压即得 exe 与 ``_internal/``。
 """
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ sys.path.insert(0, ROOT)
 
 from src._version import __version__  # noqa: E402
 
-PACKAGE_DIR = "BOSS直聘助手"
+PACKAGE_DIR = "云隼"
 
 
 def _zip_dir(source_dir: str, zip_path: str) -> None:
@@ -66,7 +66,7 @@ def main(argv=None) -> int:
         return 1
 
     os.makedirs(args.out, exist_ok=True)
-    zip_name = f"{PACKAGE_DIR}-v{__version__}.zip"
+    zip_name = f"YunSun-v{__version__}.zip"  # asset 名用 ASCII：中文会被 GitHub 过滤
     zip_path = os.path.join(args.out, zip_name)
     if os.path.exists(zip_path):
         os.remove(zip_path)

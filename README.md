@@ -1,4 +1,4 @@
-# BOSS-Helper
+# 云隼
 
 [English](README_EN.md) | 简体中文
 
@@ -30,7 +30,7 @@
 
 ## 核心亮点
 
-BOSS-Helper 是一个轻量级工具，支持 **桌面可视化窗口 (pywebview)** 与 **命令行 (CLI)** 两种模式。
+云隼 是一个轻量级工具，支持 **桌面可视化窗口 (pywebview)** 与 **命令行 (CLI)** 两种模式。
 
 它通过 Chrome DevTools Protocol (CDP) 连接到你现有的 Chrome/Edge 浏览器，并读取页面上已经渲染好的岗位数据卡片——**整个过程不会向服务器发送任何直接请求**。
 
@@ -64,8 +64,8 @@ BOSS-Helper 是一个轻量级工具，支持 **桌面可视化窗口 (pywebview
 
 ```powershell
 # 1. 克隆代码仓库
-git clone https://github.com/a5yuan/boss-helper.git
-cd boss-helper
+git clone https://github.com/a5yuan/yunsun.git
+cd yunsun
 
 # 2. 建虚拟环境（可选但强烈建议）
 python -m venv .venv
@@ -105,7 +105,7 @@ AI 环节（岗位筛选、招呼语生成）用的是**你自己的**模型服�
 
 ### 三种配法
 
-1. **界面（推荐）**：主界面右上角齿轮 → 设置 → 选服务商 → 贴 API Key → 填模型名 → 测试连接 → 保存。密钥用 Windows DPAPI 加密后写到 `%APPDATA%\boss-helper\secrets.dat`，不落项目目录。
+1. **界面（推荐）**：主界面右上角齿轮 → 设置 → 选服务商 → 贴 API Key → 填模型名 → 测试连接 → 保存。密钥用 Windows DPAPI 加密后写到 `%APPDATA%\yunsun\secrets.dat`，不落项目目录。
 2. **环境变量**：`BOSS_AI_BASE_URL` / `BOSS_AI_API_KEY` / `BOSS_AI_MODEL`。适合临时换服务商、CI，或用命令行跑 `python main.py` 的场景。
 3. **配置文件**：`config.yaml` 的 `ai` 段（`base_url` / `api_key` / `model`）。**明文**，别把它连 key 一起截图、发压缩包或共享屏幕。
 
@@ -118,7 +118,7 @@ AI 环节（岗位筛选、招呼语生成）用的是**你自己的**模型服�
 | 优先级 | 位置 | 说明 |
 |---|---|---|
 | 1（最高） | 环境变量 `BOSS_AI_BASE_URL` / `BOSS_AI_API_KEY` / `BOSS_AI_MODEL` | 设了任意一个就算这一层存在；此时设置弹窗里的密钥框只读 |
-| 2 | 加密存储 `%APPDATA%\boss-helper\secrets.dat` | 设置弹窗保存的那一层，DPAPI 加密，绑定当前机器 + 当前 Windows 账户 |
+| 2 | 加密存储 `%APPDATA%\yunsun\secrets.dat` | 设置弹窗保存的那一层，DPAPI 加密，绑定当前机器 + 当前 Windows 账户 |
 | 3（最低） | `config.yaml` 的 `ai` 段 | 明文；来源是这里时设置弹窗会提示「来自 config.yaml（明文）」并提供「迁移到加密存储」 |
 
 `GET /api/ai/config` 返回的 `source` 字段就是「这次实际用了哪一层」：`env` / `secrets` / `file` / `none`。设置弹窗里的来源徽标读的就是它。
@@ -167,7 +167,7 @@ CI 在 `.github/workflows/ci.yml`：ruff、前端构建、`unittest`（Windows +
                    │  Chrome DevTools Protocol (CDP)
                    │  ← 本地 WebSocket 通信
 ┌──────────────────▼──────────────────────────────────┐
-│  BOSS-Helper (CLI 或 pywebview)                     │
+│  云隼 (CLI 或 pywebview)                     │
 │   • BossAdapter     → 平台页面操作（列表/详情/聊天）│
 │   • OutputWriter    → 导出数据到 jobs_*.json        │
 └─────────────────────────────────────────────────────┘
@@ -180,7 +180,7 @@ CI 在 `.github/workflows/ci.yml`：ruff、前端构建、`unittest`（Windows +
 ## 目录结构
 
 ```
-boss-helper/
+yunsun/
 ├── main.py                  # CLI 命令行入口
 ├── run_gui.py               # 桌面 GUI 启动器
 ├── server/                  # FastAPI 本地后端服务

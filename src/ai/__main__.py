@@ -226,7 +226,7 @@ def cmd_apply_check(args):
 
 
 def main():
-    ap = argparse.ArgumentParser(prog="python -m src.ai", description="BOSS-Helper AI 筛选与招呼语")
+    ap = argparse.ArgumentParser(prog="python -m src.ai", description="云隼 AI 筛选与招呼语")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     p = sub.add_parser("ping", help="验证模型通道")

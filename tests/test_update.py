@@ -72,14 +72,14 @@ class TestCheckLatest(unittest.TestCase):
         digest = hashlib.sha256(content).hexdigest()
         get = FakeGet({
             API_URL: FakeResponse(payload=_release("v0.2.3", [
-                _asset("BOSS直聘助手-v0.2.3.zip", "https://dl/pkg.zip"),
+                _asset("云隼-v0.2.3.zip", "https://dl/pkg.zip"),
                 _asset("sha256.txt", "https://dl/sha256.txt"),
             ])),
             "https://dl/sha256.txt": FakeResponse(
-                text=f"{digest}  BOSS直聘助手-v0.2.3.zip\n"),
+                text=f"{digest}  云隼-v0.2.3.zip\n"),
         })
 
-        info = update.check_latest("a5yuan/boss-helper", "0.2.2", http_get=get)
+        info = update.check_latest("a5yuan/yunsun", "0.2.2", http_get=get)
 
         self.assertTrue(info["ok"])
         self.assertTrue(info["has_update"])
@@ -95,7 +95,7 @@ class TestCheckLatest(unittest.TestCase):
             _asset("pkg.zip", "https://dl/pkg.zip", digest="sha256:" + digest),
         ]))})
 
-        info = update.check_latest("a5yuan/boss-helper", "0.2.2", http_get=get)
+        info = update.check_latest("a5yuan/yunsun", "0.2.2", http_get=get)
 
         self.assertTrue(info["has_update"])
         self.assertEqual(info["sha256"], digest)
@@ -105,7 +105,7 @@ class TestCheckLatest(unittest.TestCase):
             _asset("pkg.zip", "https://dl/pkg.zip"),
         ]))})
 
-        info = update.check_latest("a5yuan/boss-helper", "0.2.2", http_get=get)
+        info = update.check_latest("a5yuan/yunsun", "0.2.2", http_get=get)
 
         self.assertTrue(info["has_update"])
         self.assertEqual(info["sha256"], "")
@@ -116,7 +116,7 @@ class TestCheckLatest(unittest.TestCase):
             _asset("pkg.zip", "https://dl/pkg.zip"),
         ]))})
 
-        info = update.check_latest("a5yuan/boss-helper", "0.2.2", http_get=get)
+        info = update.check_latest("a5yuan/yunsun", "0.2.2", http_get=get)
 
         self.assertTrue(info["ok"])
         self.assertFalse(info["has_update"])
@@ -127,7 +127,7 @@ class TestCheckLatest(unittest.TestCase):
             _asset("pkg.zip", "https://dl/pkg.zip"),
         ]))})
 
-        info = update.check_latest("a5yuan/boss-helper", "0.2.9", http_get=get)
+        info = update.check_latest("a5yuan/yunsun", "0.2.9", http_get=get)
 
         self.assertTrue(info["has_update"])
         self.assertEqual(info["latest_version"], "0.3")
@@ -135,7 +135,7 @@ class TestCheckLatest(unittest.TestCase):
     def test_network_failure_is_reported_not_raised(self):
         get = FakeGet({API_URL: RuntimeError("connection reset")})
 
-        info = update.check_latest("a5yuan/boss-helper", "0.2.2", http_get=get)
+        info = update.check_latest("a5yuan/yunsun", "0.2.2", http_get=get)
 
         self.assertFalse(info["ok"])
         self.assertFalse(info["has_update"])
@@ -144,7 +144,7 @@ class TestCheckLatest(unittest.TestCase):
     def test_failed_http_status(self):
         get = FakeGet({API_URL: FakeResponse(status_code=503)})
 
-        info = update.check_latest("a5yuan/boss-helper", "0.2.2", http_get=get)
+        info = update.check_latest("a5yuan/yunsun", "0.2.2", http_get=get)
 
         self.assertFalse(info["ok"])
         self.assertFalse(info["has_update"])
@@ -153,7 +153,7 @@ class TestCheckLatest(unittest.TestCase):
     def test_no_release(self):
         get = FakeGet({API_URL: FakeResponse(status_code=404)})
 
-        info = update.check_latest("a5yuan/boss-helper", "0.2.2", http_get=get)
+        info = update.check_latest("a5yuan/yunsun", "0.2.2", http_get=get)
 
         self.assertFalse(info["ok"])
         self.assertIn("还没有发布过版本", info["error"])
@@ -161,7 +161,7 @@ class TestCheckLatest(unittest.TestCase):
     def test_broken_json(self):
         get = FakeGet({API_URL: FakeResponse(payload=ValueError("bad json"))})
 
-        info = update.check_latest("a5yuan/boss-helper", "0.2.2", http_get=get)
+        info = update.check_latest("a5yuan/yunsun", "0.2.2", http_get=get)
 
         self.assertFalse(info["ok"])
         self.assertFalse(info["has_update"])
@@ -170,7 +170,7 @@ class TestCheckLatest(unittest.TestCase):
     def test_unrecognized_tag(self):
         get = FakeGet({API_URL: FakeResponse(payload=_release("nightly", []))})
 
-        info = update.check_latest("a5yuan/boss-helper", "0.2.2", http_get=get)
+        info = update.check_latest("a5yuan/yunsun", "0.2.2", http_get=get)
 
         self.assertFalse(info["ok"])
         self.assertIn("版本号", info["error"])
@@ -180,7 +180,7 @@ class TestCheckLatest(unittest.TestCase):
             _asset("notes.txt", "https://dl/notes.txt"),
         ]))})
 
-        info = update.check_latest("a5yuan/boss-helper", "0.2.2", http_get=get)
+        info = update.check_latest("a5yuan/yunsun", "0.2.2", http_get=get)
 
         self.assertFalse(info["has_update"])
         self.assertIn("zip", info["error"])
@@ -270,9 +270,9 @@ class TestApplyUpdate(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.install = os.path.join(self.tmp.name, "BOSS直聘助手")
+        self.install = os.path.join(self.tmp.name, "云隼")
         os.makedirs(self.install)
-        with open(os.path.join(self.install, "BOSS直聘助手.exe"), "wb") as handle:
+        with open(os.path.join(self.install, "云隼.exe"), "wb") as handle:
             handle.write(b"old exe")
 
     def _make_zip(self, files):
@@ -284,9 +284,9 @@ class TestApplyUpdate(unittest.TestCase):
 
     def test_generates_updater_without_touching_install_dir(self):
         zip_path = self._make_zip({
-            "BOSS直聘助手/BOSS直聘助手.exe": b"new exe",
-            "BOSS直聘助手/_internal/runtime.txt": b"lib",
-            "BOSS直聘助手/使用说明.txt": b"readme",
+            "云隼/云隼.exe": b"new exe",
+            "云隼/_internal/runtime.txt": b"lib",
+            "云隼/使用说明.txt": b"readme",
         })
         script = os.path.join(self.tmp.name, "updater.bat")
 
@@ -295,7 +295,7 @@ class TestApplyUpdate(unittest.TestCase):
                                      work_dir=self.tmp.name)
 
         self.assertEqual(result, script)
-        with open(os.path.join(self.install, "BOSS直聘助手.exe"), "rb") as handle:
+        with open(os.path.join(self.install, "云隼.exe"), "rb") as handle:
             self.assertEqual(handle.read(), b"old exe", "apply 不能在主进程还活着时换文件")
         with open(script, encoding="utf-8") as handle:
             batch = handle.read()
@@ -304,10 +304,10 @@ class TestApplyUpdate(unittest.TestCase):
         self.assertIn("tasklist", batch)
         self.assertIn("robocopy", batch)
         self.assertIn("/MIR", batch)
-        self.assertIn("BOSS直聘助手.exe", batch)
+        self.assertIn("云隼.exe", batch)
         self.assertIn(self.install, batch)
         # 解压目录要留给 updater 当 SRC，不能提前删
-        self.assertTrue(glob.glob(os.path.join(self.tmp.name, "boss-helper-update-*")))
+        self.assertTrue(glob.glob(os.path.join(self.tmp.name, "yunsun-update-*")))
 
     def test_without_pid_waits_by_image_name(self):
         zip_path = self._make_zip({
@@ -332,7 +332,7 @@ class TestApplyUpdate(unittest.TestCase):
                                 work_dir=self.tmp.name)
 
         leftovers = [n for n in os.listdir(self.tmp.name)
-                     if n.startswith("boss-helper-update-")]
+                     if n.startswith("yunsun-update-")]
         self.assertEqual(leftovers, [], "失败时必须清理解压目录")
 
     def test_rejects_zip_slip(self):

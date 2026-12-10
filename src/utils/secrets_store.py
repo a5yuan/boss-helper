@@ -1,7 +1,7 @@
 """AI 与 SMTP 凭据的加密落盘（Windows DPAPI）。
 
-密钥不落项目目录、不进仓库：加密后写到 ``%APPDATA%\\boss-helper\\secrets.dat``
-（``APPDATA`` 取不到时回退 ``~/.config/boss-helper/``）。加密走 DPAPI 的
+密钥不落项目目录、不进仓库：加密后写到 ``%APPDATA%\\yunsun\\secrets.dat``
+（``APPDATA`` 取不到时回退 ``~/.config/yunsun/``）。加密走 DPAPI 的
 ``CryptProtectData``，密文绑当前机器 + 当前账户，拷到别的机器必然解不开。
 
 文件里有两段：AI 凭据（``provider`` / ``base_url`` / ``api_key`` / ``model`` /
@@ -90,7 +90,7 @@ def _protect(plain: bytes) -> bytes:
     buf = ctypes.create_string_buffer(plain, len(plain))
     blob_in = _DataBlob(len(plain), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
     blob_out = _DataBlob()
-    ok = crypt32.CryptProtectData(ctypes.byref(blob_in), "boss-helper", None, None,
+    ok = crypt32.CryptProtectData(ctypes.byref(blob_in), "yunsun", None, None,
                                   None, CRYPTPROTECT_UI_FORBIDDEN,
                                   ctypes.byref(blob_out))
     if not ok:

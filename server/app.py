@@ -2125,7 +2125,7 @@ def api_email_attachment_remove(body: EmailAttachmentBody):
 # 后台线程跑：几十 MB 的包 + robocopy 不指望一个 HTTP 请求撑住。前端点完
 # 「立即更新」轮询 /api/update/status 看进度，等状态变成 restarting 就停。
 
-UPDATE_REPO = (os.getenv("BOSS_UPDATE_REPO") or "a5yuan/boss-helper").strip()
+UPDATE_REPO = (os.getenv("BOSS_UPDATE_REPO") or "a5yuan/yunsun").strip()
 # 启动 updater 后给前端留出收到最后一条响应的窗口，再退出本进程。
 _UPDATE_RESTART_DELAY = 2.0
 
@@ -2206,7 +2206,7 @@ def _run_update() -> None:
         version = info.get("latest_version") or "unknown"
         _update_state.update(stage="downloading", version=version)
 
-        zip_path = os.path.join(tempfile.gettempdir(), f"boss-helper-{version}.zip")
+        zip_path = os.path.join(tempfile.gettempdir(), f"yunsun-{version}.zip")
 
         def _progress(done: int, total: int) -> None:
             _update_state["done"] = int(done)

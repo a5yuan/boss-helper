@@ -18,7 +18,7 @@ import tempfile
 import uuid
 import zipfile
 
-DEFAULT_REPO = "a5yuan/boss-helper"
+DEFAULT_REPO = "a5yuan/yunsun"
 RELEASES_API = "https://api.github.com/repos/{repo}/releases/latest"
 API_TIMEOUT = 5
 DOWNLOAD_TIMEOUT = 120
@@ -81,7 +81,7 @@ def _default_http_get(url: str, timeout: float = API_TIMEOUT,
         stream=stream,
         headers={
             "Accept": "application/vnd.github+json",
-            "User-Agent": "boss-helper-updater",
+            "User-Agent": "yunsun-updater",
             "X-GitHub-Api-Version": "2022-11-28",
         },
     )
@@ -341,7 +341,7 @@ def _updater_batch(package_root: str, install_dir: str, exe_name: str,
 
     顺序：等主进程退出（按 PID，拿不到 PID 时按镜像名）→ robocopy /MIR
     替换整个目录 → 重启新 exe；失败也把旧 exe 拉起来，避免用户双击没反应。
-    robocopy 输出写到 ``%TEMP%\\boss-helper-update.log`` 供排查。
+    robocopy 输出写到 ``%TEMP%\\yunsun-update.log`` 供排查。
     """
     src = _bat_escape(os.path.abspath(package_root))
     dst = _bat_escape(os.path.abspath(install_dir))
@@ -371,7 +371,7 @@ def _updater_batch(package_root: str, install_dir: str, exe_name: str,
 
     return (
         '@echo off\n'
-        'rem 由 boss-helper 自动更新生成；主进程退出后才替换文件。\n'
+        'rem 由 yunsun 自动更新生成；主进程退出后才替换文件。\n'
         'chcp 65001 >nul\n'
         'setlocal\n'
         f'set "SRC={src}"\n'
@@ -379,7 +379,7 @@ def _updater_batch(package_root: str, install_dir: str, exe_name: str,
         f'set "STAGE={stage}"\n'
         f'set "EXE={exe}"\n'
         f'{pid_line}'
-        'set "LOG=%TEMP%\\boss-helper-update.log"\n'
+        'set "LOG=%TEMP%\\yunsun-update.log"\n'
         f'{wait}'
         'robocopy "%SRC%" "%DST%" /MIR /R:3 /W:1 /NFL /NDL /NJH /NJS /NP >> "%LOG%" 2>&1\n'
         'if errorlevel 8 goto fail\n'
@@ -408,13 +408,13 @@ def apply_update(zip_path: str, install_dir: str, *, exe_name: str | None = None
     if not os.path.isdir(install_dir):
         raise UpdateError(f"安装目录不存在：{install_dir}")
 
-    staging = tempfile.mkdtemp(prefix=f"boss-helper-update-{uuid.uuid4().hex[:8]}-",
+    staging = tempfile.mkdtemp(prefix=f"yunsun-update-{uuid.uuid4().hex[:8]}-",
                                dir=work_dir or None)
     try:
         _safe_extract(zip_path, staging)
         package_root, found_exe = _locate_package(staging, exe_name)
         script = updater_path or os.path.join(
-            tempfile.gettempdir(), f"boss-helper-updater-{uuid.uuid4().hex[:8]}.bat")
+            tempfile.gettempdir(), f"yunsun-updater-{uuid.uuid4().hex[:8]}.bat")
         batch = _updater_batch(package_root, install_dir, found_exe,
                                process_id, staging)
         # 固定 UTF-8 + 脚本首行 chcp 65001：中文路径在任意区域设置下都不乱码。

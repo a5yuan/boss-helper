@@ -1,7 +1,7 @@
 """一键打包脚本：前端 build + PyInstaller exe。
 用法：python build_exe.py
 
-输出目录：dist/BOSS直聘助手/
+输出目录：dist/云隼/
 """
 import os
 import shutil
@@ -48,7 +48,7 @@ def main():
     )
 
     # 完成
-    final = DIST / "BOSS直聘助手"
+    final = DIST / "云隼"
     if final.exists():
         # 4. 拷贝使用说明.txt
         txt_guide = ROOT / "使用说明.txt"
@@ -63,7 +63,7 @@ def main():
         print(f"[SUCCESS] 打包完成！")
         print(f"输出目录: {final}")
         print(f"文件大小: ~{size_mb:.1f} MB")
-        print(f"主程序:   {final / 'BOSS直聘助手.exe'}")
+        print(f"主程序:   {final / '云隼.exe'}")
         print(f"说明文档: {final / '使用说明.txt'}")
         print(f"{'='*60}\n")
     else:
