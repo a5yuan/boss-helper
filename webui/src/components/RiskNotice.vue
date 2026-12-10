@@ -1,57 +1,82 @@
 <!--
-  常驻风险提示 —— 用户已在首次引导里确认过，所以默认只占一行，不抢注意力。
-  外壳复用 NoticeBar（色条 / 底色 / 图标都来自它），这里只写自己的内容。
+  使用边界入口 —— 主界面只占一行很淡的小链接，不抢注意力。
+  点开才用弹窗展示完整内容（半自动说明 + 风险）。
 
-  为什么不可关闭：这是免责声明，关掉就可能再也看不到。用户能做的只是
-  收起 / 展开，而不是让它消失。
+  为什么不做成常驻黄条：一整条黄条太突兀、占顶部空间，还关不掉。
+  但风险/边界又不能彻底藏起来（法律上要有知情入口），所以折中成一行小链接：
+  永远找得到，但平时不打扰。见 ADR-0017。
 -->
 <script setup lang="ts">
 import { ref } from "vue";
-import NoticeBar from "./NoticeBar.vue";
+import { GlassDialog } from "@/ui/components/dialog";
+import { GlassButton } from "@/ui/components/button";
 
-const expanded = ref(false);
+const open = ref(false);
 
-const points = [
-  "本工具是个人求职辅助工具，仅供本人找工作使用，不用于商业代投。",
-  "工具会自动操作 BOSS直聘 / 小红书 / 智联等平台，这类操作可能违反平台的用户协议。",
-  "账号存在被限制或封禁的风险。请控制操作频率，只使用本人真实登录的账号。",
+// 半自动口径：先讲「工具只做前置、关键动作你来点」，再说风险低、可控。
+// 这条主线必须和 OnboardingTour 的风险页一致（见 ADR-0017）。
+const howItWorks = [
+  "工具帮你采集岗位、AI 筛选、生成招呼语和邮件草稿，并把内容预填进输入框。",
+  "真正的投递和发送由你本人在复核页点按钮完成 —— 工具不会替你点「发送」。",
+];
+
+const boundaries = [
+  "个人求职辅助工具，仅供本人找工作使用，不用于商业代投。",
+  "使用中请遵守各平台用户协议，控制操作频率，只使用本人真实登录的账号。",
   "因使用本工具产生的一切后果由使用者自行承担，作者不承担任何责任。",
-  "不要把本工具用于群发骚扰、虚假简历或任何欺骗招聘方的场景。",
+  "不要用于群发骚扰、虚假简历或任何欺骗招聘方的场景。",
 ];
 </script>
 
 <template>
-  <NoticeBar level="warning" :dismissible="false" class="!py-2">
-    <template #default="{ text }">
-      <button
-        type="button"
-        class="w-full flex items-center justify-between gap-3 text-left"
-        :aria-expanded="expanded"
-        @click="expanded = !expanded"
-      >
-        <span class="text-xs font-medium truncate" :class="text">
-          风险提示：自动操作可能违反平台协议，账号存在被封风险
-        </span>
-        <span
-          class="text-[10px] shrink-0 transition-transform duration-200"
-          :class="[text, expanded ? 'rotate-180' : '']"
-          aria-hidden="true"
-        >
-          ▼
-        </span>
-      </button>
+  <div class="flex justify-center py-1.5">
+    <button
+      type="button"
+      class="inline-flex items-center gap-1 text-[11px] text-fg-subtle hover:text-fg-muted transition-colors"
+      @click="open = true"
+    >
+      <span aria-hidden="true">ⓘ</span>
+      <span>使用边界与风险 · 了解详情</span>
+    </button>
+  </div>
 
-      <div v-if="expanded" class="mt-2">
-        <ul class="space-y-1 text-[11px] leading-relaxed text-fg-muted">
-          <li v-for="(point, i) in points" :key="i" class="flex gap-1.5">
-            <span aria-hidden="true">·</span>
+  <GlassDialog v-model="open" title="使用边界与风险" icon="ⓘ" width="32rem">
+    <div class="flex flex-col gap-4 text-sm leading-relaxed">
+      <!-- 先讲半自动 -->
+      <section class="flex flex-col gap-1.5">
+        <h4 class="text-xs font-semibold text-fg">这个工具是怎么工作的</h4>
+        <p class="text-xs text-fg-muted">
+          它是<strong class="text-fg">半自动</strong>的：帮你把重复的准备工作做完，最后一步交给你。
+        </p>
+        <ul class="flex flex-col gap-1 text-xs text-fg-muted">
+          <li v-for="(point, i) in howItWorks" :key="i" class="flex gap-1.5">
+            <span class="shrink-0 text-emerald-500" aria-hidden="true">✓</span>
             <span>{{ point }}</span>
           </li>
         </ul>
-        <p class="mt-1.5 text-[11px] text-fg-subtle">
-          继续使用即表示你已知悉并接受上述风险，详见 LEGAL.md。
-        </p>
-      </div>
+      </section>
+
+      <!-- 再谈边界/风险 -->
+      <section class="flex flex-col gap-1.5 rounded-xl border border-bg-border bg-bg-raised/50 px-3 py-2.5">
+        <h4 class="text-xs font-semibold text-fg">使用边界</h4>
+        <ul class="flex flex-col gap-1 text-xs text-fg-muted">
+          <li v-for="(point, i) in boundaries" :key="i" class="flex gap-1.5">
+            <span class="shrink-0" aria-hidden="true">·</span>
+            <span>{{ point }}</span>
+          </li>
+        </ul>
+      </section>
+
+      <p class="text-[11px] text-fg-subtle">
+        继续使用即表示你已知悉并接受上述边界，完整声明见
+        <span class="font-medium text-fg-muted">LEGAL.md</span>。
+      </p>
+    </div>
+
+    <template #footer>
+      <GlassButton variant="solid" size="sm" @click="open = false">
+        我知道了
+      </GlassButton>
     </template>
-  </NoticeBar>
+  </GlassDialog>
 </template>

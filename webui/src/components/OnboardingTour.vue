@@ -38,11 +38,15 @@ interface TourStep {
   requiresAck?: boolean;
 }
 
-// 风险告知要点：和 README / LEGAL.md 同口径，用用户能看懂的话说
-const riskPoints = [
-  "这是个人求职辅助工具，仅供本人找工作使用，不用于商业代投。",
-  "工具会自动操作招聘平台（BOSS直聘 / 小红书 / 智联等），这类操作可能违反平台的用户协议。",
-  "账号存在被限制或封禁的风险。请控制操作频率，只使用本人真实登录的账号。",
+// 使用边界：半自动口径 —— 先讲「工具只做前置、关键动作你来点」，再说风险低、可控。
+// 和主界面 RiskNotice 同一套说法（见 ADR-0017），别两处各写一版。
+const howItWorks = [
+  "工具帮你采集岗位、AI 筛选、生成招呼语和邮件草稿，并把内容预填进输入框。",
+  "真正的投递和发送由你本人在复核页点按钮完成 —— 工具不会替你点「发送」。",
+];
+const boundaries = [
+  "个人求职辅助工具，仅供本人找工作使用，不用于商业代投。",
+  "使用中请遵守各平台用户协议，控制操作频率，只使用本人真实登录的账号。",
   "因使用本工具产生的一切后果由使用者自行承担，作者不承担任何责任。",
   "不要用于群发骚扰、虚假简历或任何欺骗招聘方的场景。",
 ];
@@ -51,8 +55,8 @@ const RISK_ACK_KEY = "boss-helper:risk-acknowledged";
 
 const steps: TourStep[] = [
   {
-    title: "⚠️ 使用前请先了解风险",
-    desc: "请先确认你理解下面的使用边界。勾选后才能继续。",
+    title: "先了解它是怎么工作的",
+    desc: "这是一个半自动工具：帮你把准备工作做完，关键动作交给你。勾选确认后继续。",
     target: null,
     position: "center",
     requiresAck: true,
@@ -322,7 +326,7 @@ const handleClose = () => {
       :class="transitionDuration > 0 ? 'transition-all duration-300 ease-out' : ''"
       :style="bubbleStyle"
     >
-      <GlassCard padded class="flex flex-col gap-4 w-full !p-5 dark-tour-card">
+      <GlassCard padded class="flex flex-col gap-4 w-full !p-5 tour-card">
         <div class="flex items-center justify-between">
           <GlassTag variant="brand">
             步骤 {{ currentStep + 1 }} / {{ steps.length }}
@@ -364,7 +368,7 @@ const handleClose = () => {
       v-else-if="modelValue"
       class="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[420px] max-w-[calc(100vw-32px)] z-[9997] flex pointer-events-auto"
     >
-      <GlassCard padded class="flex flex-col gap-5 w-full !p-6 dark-tour-card">
+      <GlassCard padded class="flex flex-col gap-5 w-full !p-6 tour-card">
         <div class="flex items-center justify-between">
           <GlassTag variant="brand">
             步骤 {{ currentStep + 1 }} / {{ steps.length }}
@@ -389,25 +393,39 @@ const handleClose = () => {
           </p>
         </div>
 
-        <!-- 风险告知页：要点 + 主动勾选确认 -->
+        <!-- 使用边界页：半自动说明 + 边界 + 主动勾选确认（见 ADR-0017） -->
         <template v-if="isRiskStep">
-          <ul
-            class="flex flex-col gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2.5"
-          >
-            <li
-              v-for="(point, i) in riskPoints"
-              :key="i"
-              class="flex gap-1.5 text-xs leading-relaxed text-fg-muted"
-            >
-              <span class="shrink-0" aria-hidden="true">·</span>
-              <span>{{ point }}</span>
-            </li>
-          </ul>
+          <div class="flex flex-col gap-2">
+            <h4 class="text-xs font-semibold text-fg">这个工具是怎么工作的</h4>
+            <ul class="flex flex-col gap-1.5">
+              <li
+                v-for="(point, i) in howItWorks"
+                :key="i"
+                class="flex gap-1.5 text-xs leading-relaxed text-fg-muted"
+              >
+                <span class="shrink-0 text-emerald-500" aria-hidden="true">✓</span>
+                <span>{{ point }}</span>
+              </li>
+            </ul>
+          </div>
+          <div class="flex flex-col gap-2 rounded-xl border border-bg-border bg-bg-raised/50 px-3 py-2.5">
+            <h4 class="text-xs font-semibold text-fg">使用边界</h4>
+            <ul class="flex flex-col gap-1.5">
+              <li
+                v-for="(point, i) in boundaries"
+                :key="i"
+                class="flex gap-1.5 text-xs leading-relaxed text-fg-muted"
+              >
+                <span class="shrink-0" aria-hidden="true">·</span>
+                <span>{{ point }}</span>
+              </li>
+            </ul>
+          </div>
           <div class="flex items-start gap-2 text-xs leading-relaxed text-fg-muted">
             <GlassCheckbox v-model="riskChecked" class="mt-0.5" />
             <!-- 点文字也能勾选：GlassCheckbox 是 button，原生 label 不会替它转发点击 -->
             <span class="cursor-pointer select-none" @click="riskChecked = !riskChecked">
-              我已阅读并了解上述风险，愿意自行承担使用后果
+              我已了解它是半自动工具、投递发送由我本人确认，并接受上述使用边界
             </span>
           </div>
         </template>
@@ -444,84 +462,12 @@ const handleClose = () => {
 </template>
 
 <style scoped>
-/* 浅色主题模式下：新手指引卡片反色显示为“深色毛玻璃外观” */
-html:not(.dark) .dark-tour-card {
-  --fg: rgba(255, 255, 255, 0.95);
-  --fg-muted: rgba(255, 255, 255, 0.6);
-  --fg-subtle: rgba(255, 255, 255, 0.38);
-
-  --accent: #ffffff;
-  --accent-fg: #0a0a0b;
-
-  --btn-solid-bg: var(--accent);
-  --btn-solid-fg: var(--accent-fg);
-  --btn-solid-bg-hover: rgba(255, 255, 255, 0.9);
-  --btn-solid-fg-hover: var(--accent-fg);
-
-  --glass-bg: rgba(255, 255, 255, 0.045);
-  --glass-bg-hover: rgba(255, 255, 255, 0.08);
-  --glass-bg-active: rgba(255, 255, 255, 0.12);
-  --glass-border: rgba(255, 255, 255, 0.12);
-  --glass-border-hover: rgba(255, 255, 255, 0.2);
-  --glass-highlight: rgba(255, 255, 255, 0.14);
-  --glass-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.6);
-
-  background: rgba(20, 20, 24, 0.96) !important;
-  border: 1px solid rgba(255, 255, 255, 0.14) !important;
-  backdrop-filter: blur(20px) saturate(160%) !important;
-  -webkit-backdrop-filter: blur(20px) saturate(160%) !important;
-  box-shadow: 
-    0 12px 40px rgba(0, 0, 0, 0.6), 
-    inset 0 1px 0 rgba(255, 255, 255, 0.2) !important;
-}
-
-/* 深色主题模式下：新手指引卡片反色显示为“浅色毛玻璃外观”，保证强对比度 */
-html.dark .dark-tour-card {
-  --fg: rgba(17, 17, 19, 0.96);
-  --fg-muted: rgba(17, 17, 19, 0.58);
-  --fg-subtle: rgba(17, 17, 19, 0.4);
-
-  --accent: #18181b;
-  --accent-fg: #ffffff;
-
-  --btn-solid-bg: var(--accent);
-  --btn-solid-fg: var(--accent-fg);
-  --btn-solid-bg-hover: var(--accent-fg);
-  --btn-solid-fg-hover: var(--accent);
-
-  --glass-bg: rgba(255, 255, 255, 0.55);
-  --glass-bg-hover: rgba(255, 255, 255, 0.72);
-  --glass-bg-active: rgba(255, 255, 255, 0.9);
-  --glass-border: rgba(17, 17, 19, 0.08);
-  --glass-border-hover: rgba(17, 17, 19, 0.16);
-  --glass-highlight: rgba(255, 255, 255, 0.75);
-  --glass-shadow: 0 12px 32px -14px rgba(17, 17, 19, 0.22);
-
-  background: rgba(255, 255, 255, 0.96) !important;
-  border: 1px solid rgba(17, 17, 19, 0.12) !important;
-  backdrop-filter: blur(20px) saturate(160%) !important;
-  -webkit-backdrop-filter: blur(20px) saturate(160%) !important;
-  box-shadow: 
-    0 12px 40px rgba(17, 17, 19, 0.12), 
-    inset 0 1px 0 rgba(255, 255, 255, 0.8) !important;
-}
-
-.dark-tour-card :deep(.border-t) {
-  border-color: rgba(255, 255, 255, 0.1) !important;
-}
-
-/* 引导卡片是反色玻璃，GlassCheckbox 的默认边框按正色主题写死，这里跟着翻面 */
-html:not(.dark) .dark-tour-card :deep(.gcheck) {
-  border-color: rgba(255, 255, 255, 0.38) !important;
-}
-html:not(.dark) .dark-tour-card :deep(.gcheck:hover) {
-  border-color: rgba(255, 255, 255, 0.6) !important;
-}
-html.dark .dark-tour-card :deep(.gcheck) {
-  border-color: rgba(17, 17, 19, 0.32) !important;
-}
-html.dark .dark-tour-card :deep(.gcheck:hover) {
-  border-color: rgba(17, 17, 19, 0.5) !important;
+/* 引导卡片跟主界面用同一套浅色玻璃卡，不再反色（见 ADR-0017）。
+   只加一点投影，让它在聚光灯遮罩上浮起来、有层次。 */
+.tour-card {
+  box-shadow:
+    0 16px 48px -12px rgba(17, 17, 19, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.7) !important;
 }
 </style>
 
