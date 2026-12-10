@@ -8,7 +8,7 @@ from __future__ import annotations
 import os
 import sys
 
-APP_TITLE = "BOSS 直聘助手"
+APP_TITLE = "云隼"
 
 
 def _find_icon_path() -> str:

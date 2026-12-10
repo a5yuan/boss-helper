@@ -29,10 +29,11 @@ const boundaries = [
 </script>
 
 <template>
-  <div class="flex justify-center py-1.5">
+  <!-- 固定在右下角，不占文档流、不抢顶部空间（见 ADR-0017）。 -->
+  <div class="fixed bottom-4 right-4 z-30">
     <button
       type="button"
-      class="inline-flex items-center gap-1 text-[11px] text-fg-subtle hover:text-fg-muted transition-colors"
+      class="inline-flex items-center gap-1 text-[11px] text-fg-subtle hover:text-fg-muted transition-colors rounded-full px-2.5 py-1 bg-bg-panel/80 border border-bg-border backdrop-blur-sm"
       @click="open = true"
     >
       <span aria-hidden="true">ⓘ</span>

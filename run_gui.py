@@ -582,7 +582,7 @@ def _main_impl():
 
     x, y = _center_xy(webview, WIN_W, WIN_H)
     window = webview.create_window(
-        "BOSS 直聘助手",
+        "云隼",
         url,
         width=WIN_W,
         height=WIN_H,

@@ -46,7 +46,7 @@ from src.update import UpdateError, apply_update, check_latest, download
 from .session import session
 from .tracer import tracer
 
-app = FastAPI(title="BOSS 直聘助手 GUI")
+app = FastAPI(title="云隼 GUI")
 
 # 开发期前端跑在 Vite (5173)，放开跨域便于联调
 app.add_middleware(

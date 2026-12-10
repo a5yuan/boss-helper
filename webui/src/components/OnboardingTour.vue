@@ -62,7 +62,7 @@ const steps: TourStep[] = [
     requiresAck: true,
   },
   {
-    title: "欢迎使用 BOSS 直聘助手 👋",
+    title: "欢迎使用云隼 👋",
     desc: "这是一款轻量、安全、且免去任何代码环境配置的桌面岗位分析整理工具。\n\n只需简单点击几下，即可自动化收集、整理及本地筛选你感兴趣的岗位。让我们用 1 分钟快速熟悉它的使用吧！",
     target: null,
     position: "center",

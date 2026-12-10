@@ -277,7 +277,7 @@ onMounted(async () => {
     <!-- 底部版权信息 -->
     <div class="px-4 py-2.5 border-t border-glass-border text-center">
       <p class="text-[10px] text-fg-subtle/50">
-        BOSS 直聘助手 · 公告由管理员推送
+        云隼 · 公告由管理员推送
       </p>
     </div>
   </div>

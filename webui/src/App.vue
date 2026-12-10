@@ -17,6 +17,7 @@ import AiConfigBar from "@/components/AiConfigBar.vue";
 import ConfigErrorBar from "@/components/ConfigErrorBar.vue";
 import RiskNotice from "@/components/RiskNotice.vue";
 import UpdateNotice from "@/components/UpdateNotice.vue";
+import yunsunIcon from "@/assets/yunsun-icon.png";
 
 const engine = useEngine();
 
@@ -158,11 +159,17 @@ onBeforeUnmount(() => {
 <template>
   <div class="h-screen flex flex-col">
     <header v-if="!engine.isFullscreen" class="flex items-center gap-3 px-6 py-3.5 border-b border-bg-border bg-bg-panel">
-      <div class="w-8 h-8 rounded-xl bg-bg-raised border border-bg-border flex items-center justify-center text-fg font-bold">B</div>
-      <div>
-        <h1 class="text-base font-semibold text-fg leading-tight">
-          {{ currentPlatformName ? `${currentPlatformName}助手` : "招聘助手" }}
-        </h1>
+      <img
+        :src="yunsunIcon"
+        alt="云隼"
+        class="w-8 h-8 rounded-xl shrink-0 select-none"
+        draggable="false"
+      />
+      <div class="flex items-baseline gap-2 min-w-0">
+        <h1 class="text-base font-semibold text-fg leading-tight shrink-0">云隼</h1>
+        <span v-if="currentPlatformName" class="text-[11px] text-fg-subtle truncate">
+          {{ currentPlatformName }}
+        </span>
       </div>
       <div class="flex-1"></div>
       <button
