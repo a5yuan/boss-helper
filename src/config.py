@@ -303,25 +303,24 @@ def save_config(browser_type="chrome", browser_path=None, output_dir=None):
         "output_dir": output_dir
     })
     try:
-        import yaml
+        import yaml  # noqa: F401  （确认可用；实际写入在 _atomic_write_config）
     except Exception as e:
         _dt("save_config", "导入 yaml 失败", {"error": str(e)}, scope="error")
         return False
     cfg = _read_yaml()
+    if _read_failed_but_nonempty():
+        _dt("save_config", "配置解析失败，放弃写入以免覆盖丢段", scope="error")
+        return False
     if browser_path is not None:
         cfg.setdefault(browser_type, {})["path"] = browser_path
         _dt("save_config", f"已更新 {browser_type} 路径配置", {"path": browser_path})
     if output_dir:
         cfg.setdefault("output", {})["dir"] = output_dir
         _dt("save_config", "已更新输出目录配置", {"dir": output_dir})
-    try:
-        with open(CONFIG_PATH, "w", encoding="utf-8") as f:
-            yaml.safe_dump(cfg, f, allow_unicode=True, sort_keys=False)
+    if _atomic_write_config(cfg):
         _dt("save_config", "成功写入 config.yaml")
         return True
-    except Exception as e:
-        _dt("save_config", "写入 config.yaml 失败", {"error": str(e)}, scope="error")
-        return False
+    return False
 
 
 # ── StartParams 持久化 ──────────────────────────────────────────────────────────
@@ -363,16 +362,47 @@ START_PARAM_DEFAULTS = {
 }
 
 
-def _write_yaml(cfg: dict) -> bool:
-    """整份配置写回 config.yaml。"""
+def _read_failed_but_nonempty() -> bool:
+    """上次 ``_read_yaml()`` 解析失败，但文件其实有内容 —— 不能拿它当 ``{}`` 覆写。
+
+    ``_read_yaml()`` 出错时返回 ``{}``（读失败不能把整个程序拖垮）。但保存函数
+    若拿这个 ``{}`` 当底稿、只填自己那段再写回，就会把 ai/email/xhs 等段全冲掉，
+    只剩本次那段。所以在每次「读-改-写」写回前先查这个：文件存在且有字节、却
+    解析失败 —— 宁可放弃这次写入，也不能静默丢配置。
+    """
+    try:
+        if not os.path.exists(CONFIG_PATH):
+            return False
+        if os.path.getsize(CONFIG_PATH) == 0:
+            return False
+    except OSError:
+        return False
+    return config_error() is not None
+
+
+def _atomic_write_config(cfg: dict) -> bool:
+    """原子写 config.yaml：先写临时文件再 ``os.replace``。
+
+    并发场景下，直接 ``open(CONFIG_PATH,'w')`` 会先截断文件 —— 另一个进程/线程
+    此刻读到空或半截内容，解析失败返回 ``{}``，接着一次保存就把配置冲没了。
+    写成同名临时文件再 rename，读的人要么看到旧版、要么看到新版，不会看到半截。
+    """
     try:
         import yaml
-        with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+        os.makedirs(os.path.dirname(CONFIG_PATH) or ".", exist_ok=True)
+        tmp = CONFIG_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
             yaml.safe_dump(cfg, f, allow_unicode=True, sort_keys=False)
+        os.replace(tmp, CONFIG_PATH)
         return True
     except Exception as exc:  # noqa: BLE001
-        _dt("_write_yaml", "写配置失败", {"error": str(exc)}, scope="error")
+        _dt("_atomic_write_config", "写配置失败", {"error": str(exc)}, scope="error")
         return False
+
+
+def _write_yaml(cfg: dict) -> bool:
+    """整份配置写回 config.yaml（原子写）。"""
+    return _atomic_write_config(cfg)
 
 
 def _start_params_by_platform(cfg: dict) -> tuple[dict, bool]:
@@ -422,6 +452,10 @@ def save_start_params(params: dict, platform: str | None = None) -> bool:
         return False
     name = str(platform or DEFAULT_PLATFORM).strip() or DEFAULT_PLATFORM
     cfg = _read_yaml()
+    if _read_failed_but_nonempty():
+        # 读失败还写 = 拿 {} 当底稿，只留 start_params，把 ai/email/xhs 冲掉
+        _dt("save_start_params", "配置解析失败，放弃写入以免覆盖丢段", scope="error")
+        return False
     section, _ = _start_params_by_platform(cfg)
     section[name] = {k: v for k, v in params.items() if k in START_PARAM_KEYS}
     cfg["start_params"] = section
@@ -439,10 +473,13 @@ def save_ai_resumes(entries: list, default_resume: str | None = None) -> bool:
     又多一份会过期的真相。
     """
     try:
-        import yaml
+        import yaml  # noqa: F401
     except Exception:
         return False
     cfg = _read_yaml()
+    if _read_failed_but_nonempty():
+        _dt("save_ai_resumes", "配置解析失败，放弃写入以免覆盖丢段", scope="error")
+        return False
     ai_cfg = cfg.get("ai")
     if not isinstance(ai_cfg, dict):
         ai_cfg = {}
@@ -463,13 +500,7 @@ def save_ai_resumes(entries: list, default_resume: str | None = None) -> bool:
     ai_cfg["resumes"] = rows
     ai_cfg["default_resume"] = wanted if wanted in labels else (labels[0] if labels else "")
     cfg["ai"] = ai_cfg
-    try:
-        with open(CONFIG_PATH, "w", encoding="utf-8") as f:
-            yaml.safe_dump(cfg, f, allow_unicode=True, sort_keys=False)
-        return True
-    except Exception as e:
-        _dt("save_ai_resumes", "写入 config.yaml 失败", {"error": str(e)}, scope="error")
-        return False
+    return _atomic_write_config(cfg)
 
 
 # 提供一个便捷函数来获取配置，而不是直接导出静态 CONFIG
@@ -651,6 +682,8 @@ def save_email_settings(fields: dict) -> dict:
         cfg = _read_yaml() or {}
     except Exception as exc:  # noqa: BLE001
         raise RuntimeError(f"读 config.yaml 失败: {exc}") from exc
+    if _read_failed_but_nonempty():
+        raise RuntimeError("config.yaml 解析失败，放弃写入以免覆盖丢段")
     if not isinstance(cfg, dict):
         cfg = {}
     section = cfg.get("email")
