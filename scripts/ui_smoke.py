@@ -162,8 +162,9 @@ def load_fixtures(data_dir: Path) -> tuple[list[str], list[str], int, int, str]:
             "隔离数据不足：$BOSS_DATA_DIR/output/{boss,xhs} 各需至少两个 jobs_*.json。"
             "先按 AGENTS.md 造张三 / zhangsan@example.com 的假数据。"
         )
-    boss_jobs = min(len(_read_json(p)) for p in boss)
-    xhs_jobs = min(len(_read_json(p)) for p in xhs)
+    # 断言「页面显示的是最新一份」，不是两份文件的较小值。
+    boss_jobs = len(_read_json(boss[0]))
+    xhs_jobs = len(_read_json(xhs[0]))
     first = _read_json(xhs[0])
     job_id = str(first[0].get("encrypt_job_id") or "") if first else ""
     return ([os.path.basename(p) for p in boss],
