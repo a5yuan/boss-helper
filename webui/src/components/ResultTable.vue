@@ -84,6 +84,18 @@ onMounted(() => {
   if (!engine.jobs.length) engine.loadResults();
 });
 
+// 切平台后重拉岗位：selectPlatform 只改参数，不会自己 loadResults，
+// 之前只有「复核页 / 统计页」watch 了平台，岗位页会一直停在上一平台的列表。
+// 加这个 watch 也顺手治了「首次进页面时 params.site 还没读到 → 列表空着」：
+// 配置加载完 site 从 "" 变成具体平台，watch 会补一次加载。
+watch(
+  () => engine.params.site,
+  (site, prev) => {
+    if (!site || site === prev) return;
+    void engine.loadResults(site);
+  }
+);
+
 // 显示层薪资过滤：纯展示，无法解析的薪资不会被滤掉
 function salaryPass(text?: string): boolean {
   const lo = salaryMin.value;
@@ -341,8 +353,15 @@ function clearFilters() {
 const fileOptions = computed(() =>
   engine.resultFiles.map((f) => ({ label: f, value: f }))
 );
+// 文件名的日期部分：后端 /api/results 的 date 是**子串匹配** basename
+// （server/app.py:302-306），所以传文件名去掉 jobs_ / .json 的那段最精确。
+// 之前把整段当成第一个参数（platform）传，请求变成
+// /api/results?platform=2026-12-10 → 列表空、还会 makedirs 出 output/2026-12-10/。
+function fileStem(name: string): string {
+  return name.replace(/^jobs_/, "").replace(/\.json$/, "");
+}
 function onFileChange(v: string) {
-  engine.loadResults(v.replace("jobs_", "").replace(".json", ""));
+  engine.loadResults(engine.params.site, fileStem(v));
 }
 
 // ============================================================================
@@ -361,7 +380,11 @@ function toggleChip(arr: string[], v: string) {
 </script>
 
 <template>
-  <div class="card flex flex-col overflow-x-hidden">
+  <!-- id 给使用引导定位（OnboardingTour 第 7 步 target=#result-table-panel） -->
+  <div
+    id="result-table-panel"
+    class="card flex flex-col min-h-0 flex-1 overflow-hidden"
+  >
     <!-- ============================== 顶部工具栏 ============================== -->
     <div class="flex flex-wrap items-center gap-3 px-4 py-2.5 border-b border-bg-border">
       <span class="text-sm font-semibold text-fg">岗位列表</span>
@@ -491,8 +514,8 @@ function toggleChip(arr: string[], v: string) {
       </div>
     </transition>
 
-    <!-- ============================== 表格（只横滚；竖滚交给 main） ============================== -->
-    <div class="overflow-x-auto">
+    <!-- 表体自己是滚动容器：横滚 + 竖滚都在这里，表头 sticky 留住 -->
+    <div class="flex-1 min-h-0 overflow-auto">
       <table class="w-full text-sm border-collapse" style="table-layout: fixed;">
         <colgroup>
           <col
@@ -501,7 +524,7 @@ function toggleChip(arr: string[], v: string) {
             :style="{ width: colWidths[c.key] + 'px' }"
           />
         </colgroup>
-        <thead class="bg-bg-panel">
+        <thead class="bg-bg-panel sticky top-0 z-10">
           <tr class="text-left text-xs text-fg-subtle border-b border-bg-border">
             <th
               v-for="c in visibleColumnList"

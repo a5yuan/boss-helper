@@ -34,6 +34,8 @@ interface TourStep {
   desc: string;
   target: string | null;
   position: Placement | "center";
+  /** 这一步的目标元素在哪个页面。切步时先切过去，否则聚光灯找不到目标（rect 全 0）。 */
+  page: "operation" | "jobs";
   /** 风险告知页：必须主动勾选确认才能继续 */
   requiresAck?: boolean;
 }
@@ -59,6 +61,7 @@ const steps: TourStep[] = [
     desc: "这是一个半自动工具：帮你把准备工作做完，关键动作交给你。勾选确认后继续。",
     target: null,
     position: "center",
+    page: "operation",
     requiresAck: true,
   },
   {
@@ -66,36 +69,42 @@ const steps: TourStep[] = [
     desc: "这是一款轻量、安全、且免去任何代码环境配置的桌面岗位分析整理工具。\n\n只需简单点击几下，即可自动化收集、整理及本地筛选你感兴趣的岗位。让我们用 1 分钟快速熟悉它的使用吧！",
     target: null,
     position: "center",
+    page: "operation",
   },
   {
     title: "⚙️ 运行参数配置",
     desc: "在这里，你可以自定义你需要采集的岗位数量、薪资范围、使用的浏览器路径，以及设置最终保存结果的输出目录（默认输出到桌面）。",
     target: "#config-panel",
     position: "right",
+    page: "operation",
   },
   {
     title: "🔄 自动与手动模式切换",
     desc: "【开启关键词】输入关键词和城市后，助手将全自动跳转检索；\n\n【关闭关键词】进入完全手动模式。你需要在 boss 页面自行搜索，确认页面是你想采集的数据后，再回到 APP 点击「开始提取」，助手才会开始阅读当前页面。同样支持防漏重和「无缝续接」。",
     target: "#keyword-search-card",
     position: "right",
+    page: "operation",
   },
   {
     title: "🚀 一键启动助手",
     desc: "一切配置就绪后，点击此处的「启动助手」按钮。这会拉起一个干净受控的 Chrome/Edge 浏览器窗口。\n\n【首次启动】需要你在这个浏览器内扫码登录一次，之后再运行可完美自动复用登录态！",
     target: "#start-btn",
     position: "bottom",
+    page: "operation",
   },
   {
     title: "📊 运行控制与实时日志",
     desc: "点击这里可以在「实时日志」与「岗位列表」之间自如切换。启动后在这里会打印每一条岗位的整理进度。这里也是你暂停、继续或停止整个数据整理的核心控制中心。",
     target: "#control-bar-main",
     position: "bottom",
+    page: "operation",
   },
   {
     title: "📂 结果查看、筛选与导出",
     desc: "数据整理完毕后，切换到「岗位列表」Tab，你可以看到所有整理好的记录，通过我们优化后的极简「筛选」按钮可以进行多重秒级本地过滤，并一键导出为 Excel/Markdown。",
     target: "#result-table-panel",
     position: "top",
+    page: "jobs",
   },
 ];
 
@@ -215,14 +224,20 @@ const updateBubblePosition = () => {
 
   let topPx = top;
   let leftPx = left;
+  const minTop = padding;
+  const maxTop = viewportH - bubbleH - padding;
   if (placement === "left" || placement === "right") {
-    const minTop = padding;
-    const maxTop = viewportH - bubbleH - padding;
     topPx = Math.max(minTop, Math.min(maxTop, topPx));
   } else {
     const minLeft = bubbleW / 2 + padding;
     const maxLeft = viewportW - bubbleW / 2 - padding;
     leftPx = Math.max(minLeft, Math.min(maxLeft, leftPx));
+    // top / bottom 也要夹：目标比气泡还高时（如整个岗位表），不夹的话
+    // 气泡会被顶出屏幕，只剩下一半（step 7 就是这样）。
+    // "top" 用 translateY(-100%)，砌点在气泡底边，可行区间不同。
+    topPx = placement === "top"
+      ? Math.max(bubbleH + padding, Math.min(viewportH - padding, topPx))
+      : Math.max(minTop, Math.min(maxTop, topPx));
   }
 
   bubbleStyle.value = {
@@ -232,22 +247,26 @@ const updateBubblePosition = () => {
   };
 };
 
-// ── 步骤切换时触发气泡位置更新 ─────────────────────────────
+// ── 步骤切换时先把页面切到目标所在页，再定位气泡 ───────────
+// 之前只在这里写死了一个 `emit("update:tab", "results")`（只在第 6 步），
+// 而第 6 步的目标 #control-bar-main 在**操作页** → 切到了岗位页、聚光灯找不到目标，
+// 气泡叠在左上角。现在每一步都带 page，按步切页；回退也切回去。
+function syncPage(stepIndex: number) {
+  const step = steps[stepIndex];
+  if (!step) return;
+  emit("update:tab", step.page === "jobs" ? "results" : "logs");
+}
+
 watch(currentStep, (newStep, oldStep) => {
   if (newStep === 4 || oldStep === 4) {
     transitionDuration.value = 0;
   } else {
     transitionDuration.value = 150;
   }
+  // 切页要等 DOM 显隐生效再量位置，否则量到的是上一页的 rect
+  syncPage(newStep);
   nextTick(() => {
-    if (currentStep.value === 5) {
-      emit("update:tab", "results");
-      setTimeout(() => {
-        requestAnimationFrame(() => updateBubblePosition());
-      }, 150);
-    } else {
-      requestAnimationFrame(() => updateBubblePosition());
-    }
+    requestAnimationFrame(() => updateBubblePosition());
   });
 });
 
@@ -265,6 +284,9 @@ watch(
       riskChecked.value = false;
       // 没确认过风险就从风险页开始；确认过的老用户直接从欢迎页开始
       currentStep.value = riskAcknowledged.value ? 1 : 0;
+      // 打开引导时先把页面摆到当前步的目标页（比如从岗位页打开，
+      // 第 1/2 步之后的配置步骤都在操作页，不切过去就全都找不到目标）
+      syncPage(currentStep.value);
       nextTick(() => {
         requestAnimationFrame(() => {
           updateBubblePosition();
