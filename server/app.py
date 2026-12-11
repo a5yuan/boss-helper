@@ -17,7 +17,7 @@ import uuid
 from datetime import datetime, timedelta
 
 import requests
-from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -158,6 +158,50 @@ def api_platforms():
     return {"ok": True, "platforms": platform_catalog()}
 
 
+_adapter_names_cache: list[str] | None = None
+
+
+def _known_adapter_names() -> list[str]:
+    """能实例化的适配器名，**含 hidden**（fake 是测试用的真实平台）。
+
+    ``platform_catalog()`` 只下发用户可见的平台；但接口校验要认得 hidden
+    平台，否则内部调用和测试传 ``fake`` 会被误判成未知平台。
+    """
+    global _adapter_names_cache
+    if _adapter_names_cache is not None:
+        return _adapter_names_cache
+    names: list[str] = []
+    for info in pkgutil.iter_modules(src.adapters.__path__):
+        try:
+            importlib.import_module(f"{src.adapters.__name__}.{info.name}")
+            create_adapter(info.name)
+        except Exception:
+            continue
+        names.append(info.name)
+    names.sort()
+    _adapter_names_cache = names
+    return names
+
+
+def _require_platform(platform: str) -> str:
+    """校验 platform 是已注册平台，未知值直接 400。
+
+    必须在 ``get_config`` 之前调用：``load_config`` 会把
+    ``output/{platform}`` 建出来，先落目录再报错就晚了。
+    白名单取自适配器注册表（与 /api/platforms 同源），
+    不用 ``known_platforms()``——那个按已有输出子目录反推，恰好会把垃圾目录
+    也认成合法平台。
+    """
+    name = platform.strip()
+    if name not in _known_adapter_names():
+        visible = [p["name"] for p in platform_catalog()]
+        raise HTTPException(
+            status_code=400,
+            detail=f"未知平台: {name or '(空)'}；可选: {', '.join(visible)}",
+        )
+    return name
+
+
 @app.get("/api/config")
 def api_config(browser_type: str = "chrome"):
     from src.config import config_error
@@ -290,7 +334,9 @@ def api_results(date: str | None = None, output_dir: str | None = None,
     传 ``platform`` 时按平台解析输出目录；不传时沿用旧行为（``output_dir`` 或默认平台）。
     """
     if platform:
-        out = get_config("chrome", platform=platform).get("output_dir", "")
+        # 先校验再 load_config：后者会 os.makedirs(output/{platform})，
+        # 未知值（前端把文件名主干当平台传过来）会在 output 下留垃圾目录。
+        out = get_config("chrome", platform=_require_platform(platform)).get("output_dir", "")
     elif output_dir:
         out = output_dir
     else:
@@ -1710,6 +1756,9 @@ def _run_email_batch(state: dict, items: list, ai_cfg: dict, email_cfg: dict) ->
             _email_events.put({
                 "type": "email-send",
                 "task_id": state["task_id"],
+                # 带上批次真实平台：前端 handleEvent 缺 platform 时会拿当前
+                # 选中平台 ensureTask，造出一个不存在的幽灵任务。
+                "platform": state.get("platform") or DEFAULT_PLATFORM,
                 "index": idx,
                 "total": state["total"],
                 "job_id": jid,
@@ -1803,6 +1852,8 @@ def api_email_status(task_id: str | None = None):
         "failed": state["failed"],
         "results": state["results"],
         "dry_run": state["dry_run"],
+        # 与 email-send 事件同源的真实平台，前端恢复/对账时不用猜
+        "platform": state.get("platform") or DEFAULT_PLATFORM,
     }
 
 
