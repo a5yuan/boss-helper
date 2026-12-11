@@ -1,8 +1,9 @@
-"""五页改版的静态护栏：四条预期在 pending-merge 前是红的。
+"""五页改版的静态护栏。
 
 这些不是「实现细节洁癖」，每条都对应一个已经复现的用户可见 bug：
 文件切换跳平台、切平台不重载、邮件事件造任务、引导把控制条藏掉。
-修复在 Echo / Charlie 的分支上；本分支不改 webui/src，也不许把断言改绿。
+引导这条按「步骤声明页面 → syncPage 映射 → App 映射」三段行为断言，
+不绑定某一行 currentStep 的写法。
 """
 import os
 import re
@@ -34,6 +35,35 @@ def _function_body(source, signature):
             depth -= 1
             if depth == 0:
                 return source[start:i]
+    return ""
+
+
+def _object_at(source, index):
+    """取 ``index`` 所在的那层对象字面量（含字符串里的花括号也安全）。"""
+    start = source.rfind("{", 0, index)
+    if start == -1:
+        return ""
+    depth = 0
+    quote = ""
+    escaped = False
+    for i in range(start, len(source)):
+        ch = source[i]
+        if quote:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == quote:
+                quote = ""
+            continue
+        if ch in ('"', "'", "`"):
+            quote = ch
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return source[start:i + 1]
     return ""
 
 
@@ -79,34 +109,58 @@ class TestEmailEventWiring(unittest.TestCase):
 
 class TestOnboardingWiring(unittest.TestCase):
     def test_control_bar_step_stays_on_operation_page(self):
-        """控制条在操作页；引导停在这一步时必须把页面切到 operation。"""
+        """控制条在操作页；步骤声明、syncPage、App 映射三段必须一致。"""
         tour = _read(TOUR)
         app = _read(APP)
+
+        # 1) 行为源：控制条那一步自己声明了它属于哪一页。
         target_at = tour.find('target: "#control-bar-main"')
         self.assertNotEqual(target_at, -1, "找不到控制条引导步骤")
-        steps_at = tour.find("const steps:")
-        step_index = tour[steps_at:target_at].count("target:")
-
-        block = re.search(
-            r"currentStep\.value\s*===\s*" + str(step_index)
-            + r"[\s\S]{0,300}?emit\(\s*\"update:tab\"\s*,\s*\"([^\"]+)\"",
-            tour,
-        )
+        step = _object_at(tour, target_at)
+        self.assertIn('target: "#control-bar-main"', step)
+        page = re.search(r"\bpage:\s*\"([^\"]+)\"", step)
         self.assertIsNotNone(
-            block, f"第 {step_index} 步没有把页面切到控制条所在的 operation"
+            page,
+            "控制条步骤缺少 page 声明：syncPage 不知道它属于操作页",
         )
-        emitted = block.group(1)
+        self.assertEqual(
+            page.group(1),
+            "operation",
+            "控制条在操作页，步骤声明却不在 operation",
+        )
 
+        # 2) syncPage 是唯一出口：jobs 步发 results，其余发 logs。
+        sync_body = _function_body(
+            tour, "function syncPage(stepIndex: number)"
+        )
+        self.assertTrue(sync_body, "找不到 OnboardingTour.syncPage")
+        emit = re.search(
+            r"emit\(\s*\"update:tab\"\s*,\s*([\s\S]*?)\)\s*;", sync_body
+        )
+        self.assertIsNotNone(emit, "syncPage 没有 emit update:tab")
+        mapping = re.search(
+            r"step\.page\s*===\s*\"jobs\"\s*\?\s*\"([^\"]+)\"\s*:\s*\"([^\"]+)\"",
+            emit.group(1),
+        )
+        self.assertIsNotNone(mapping, "syncPage 没有按 step.page 选择 tab")
+        self.assertEqual(mapping.group(1), "results")
+        self.assertEqual(mapping.group(2), "logs")
+
+        # 3) App 把旧 tab 事件落到真实页面：results→jobs，logs→operation。
         mapping = re.search(
             r"setPage\(\s*t\s*===\s*\"results\"\s*\?\s*\"([^\"]+)\"\s*:\s*\"([^\"]+)\"",
             app,
         )
         self.assertIsNotNone(mapping, "找不到 App.onTourTab 的 tab 映射")
-        mapped = mapping.group(1) if emitted == "results" else mapping.group(2)
         self.assertEqual(
-            mapped,
+            mapping.group(1),
+            "jobs",
+            "results 是旧“结果”tab 事件，落到岗位页",
+        )
+        self.assertEqual(
+            mapping.group(2),
             "operation",
-            f"引导第 {step_index} 步发出 {emitted!r}，实际会停在 {mapped!r} 页",
+            "其余（logs）是旧“日志”tab 事件，落到控制条所在的操作页",
         )
 
 

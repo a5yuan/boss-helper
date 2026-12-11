@@ -206,10 +206,11 @@ class TestArgsAndFixtures(unittest.TestCase):
             for platform in ("boss", "xhs"):
                 d = root / "output" / platform
                 d.mkdir(parents=True)
-                for date in ("10-00-00", "09-00-00"):
+                for date, count in (("10-00-00", 3 if platform == "boss" else 2),
+                                    ("09-00-00", 1)):
                     jobs = [
                         {"encrypt_job_id": f"{platform}-{i}"}
-                        for i in range(2 if platform == "xhs" else 3)
+                        for i in range(count)
                     ]
                     (d / f"jobs_2026-12-11_{date}.json").write_text(
                         json.dumps(jobs), encoding="utf-8"

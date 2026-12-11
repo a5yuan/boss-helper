@@ -5,6 +5,20 @@
 范围：只新增 `scripts/ui_smoke.py`、`tests/test_ui_smoke.py`、
 `tests/test_ui_wiring_guards.py`；未改 `webui/src`、`server/`、`src/`。
 
+## 合并后复跑
+
+Echo / Charlie 的修复合并进 `feat/ui-nav-layout` 后，本分支已快进到合并点，
+并对着合并后的 8873 实例复跑：
+
+```text
+unittest tests.test_ui_wiring_guards    4/4 OK
+ui_smoke.py                            10 passed / 0 failed
+```
+
+引导护栏改为行为断言：控制条步骤必须声明 `page: "operation"`，`syncPage`
+必须把 jobs 映射成 `results`、其余映射成 `logs`，`App.onTourTab` 必须把
+`results` 落到 jobs、`logs` 落到 operation。三处任一不一致都会红。
+
 ## 脚本用法
 
 先按 AGENTS.md 准备隔离数据，**不要使用真实 `%APPDATA%`**：
