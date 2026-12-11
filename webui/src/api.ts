@@ -343,9 +343,99 @@ export interface UpdateStatus {
   error: string;
 }
 
+// ---- 投递统计（/stats 页）----
+//
+// 分桶在服务端做完，这里只描述形状（src/storage/stats.py:aggregate）。
+// 注意 drafted 与 submitted 永远分开：BOSS 的草稿对方收不到，不能合并成「投递数」。
+
+export type StatsRange = "today" | "24h" | "7d" | "30d" | "all";
+
+export interface StatsBucket {
+  /** 桶键：小时桶 `2026-11-25T14`，天桶 `2026-11-25` */
+  key: string;
+  label: string;
+  submitted: number;
+  drafted: number;
+  skipped: number;
+  ai_calls: number;
+  ai_duration_ms: number;
+  tokens_in: number;
+  tokens_out: number;
+  collects: number;
+  screens: number;
+  /** 该桶采集到的岗位条数（柱状图右侧那根柱） */
+  collected_count: number;
+  by_platform: Record<
+    string,
+    { submitted: number; drafted: number; skipped: number }
+  >;
+}
+
+export interface StatsTotals {
+  submitted: number;
+  drafted: number;
+  skipped: number;
+  /** 真动过手但没成的次数（闸门拦下的不算） */
+  failed: number;
+  attempts: number;
+  /** (submitted + drafted) / attempts；没有动作时为 null */
+  success_rate: number | null;
+  today_submitted: number;
+  today_drafted: number;
+  avg_duration_ms: number | null;
+  ai_calls: number;
+  collects: number;
+  screens: number;
+  tokens_in: number;
+  tokens_out: number;
+  /** 没配单价表时为 null —— 不编金额 */
+  cost: number | null;
+}
+
+export interface StatsHeatCell {
+  date: string;
+  submitted: number;
+  drafted: number;
+  skipped: number;
+  by_platform: Record<
+    string,
+    { submitted: number; drafted: number; skipped: number }
+  >;
+}
+
+export interface StatsHeatmap {
+  start: string;
+  end: string;
+  cells: StatsHeatCell[];
+}
+
+export interface StatsResponse {
+  ok: boolean;
+  error?: string;
+  range: StatsRange;
+  platform: string;
+  granularity: "hour" | "day";
+  /** 当前区间里出现过的平台（可能为空） */
+  platforms: string[];
+  buckets: StatsBucket[];
+  totals: StatsTotals;
+  heatmap: StatsHeatmap;
+  event_count: number;
+  /** 读取事件流时跳过的坏行数 */
+  bad_lines?: number;
+}
+
 export const api = {
   getPlatforms: () =>
     jsonFetch<{ ok: boolean; platforms: PlatformInfo[] }>("/api/platforms"),
+
+  getStats: (range: StatsRange, platform: string) =>
+    jsonFetch<StatsResponse>(
+      "/api/stats" +
+        `?range=${encodeURIComponent(range)}` +
+        `&platform=${encodeURIComponent(platform)}`
+    ),
+
   getConfig: (browser = "chrome") =>
     jsonFetch<EngineConfig>(`/api/config?browser_type=${browser}`),
   start: (params: StartParams) =>
