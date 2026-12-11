@@ -40,12 +40,23 @@ ALLOWED_DOMAINS = {
 ALLOWLIST_FILE = os.path.join(ROOT, "tests", "pii_allowlist.txt")
 
 
-def _tracked_files() -> list[str]:
+def _git_ls(*args: str) -> list[str]:
     out = subprocess.run(
-        ["git", "ls-files", "-z", *PATHSPECS],
+        ["git", "ls-files", "-z", *args, "--", *PATHSPECS],
         cwd=ROOT, capture_output=True, check=True,
     ).stdout
-    names = [n for n in out.decode("utf-8", "replace").split("\0") if n]
+    return [n for n in out.decode("utf-8", "replace").split("\0") if n]
+
+
+def _tracked_files() -> list[str]:
+    """已跟踪的 + 未跟踪但没被 ignore 的。
+
+    只看已跟踪是不够的：正要提交、还没 `git add` 的文件恰恰是最危险的那一份
+    （第一版护栏就是这么被漏过去的——探针文件根本没被扫描到）。
+    `--others --exclude-standard` 会尊重 .gitignore，所以 output/、work/ 仍然排除在外。
+    """
+    names = _git_ls() + _git_ls("--others", "--exclude-standard")
+    names = list(dict.fromkeys(names))
     files = []
     for name in names:
         path = os.path.join(ROOT, name)
