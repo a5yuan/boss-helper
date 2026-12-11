@@ -17,29 +17,6 @@
 
 ---
 
-## What is this?
-
-YunSun is a lightweight tool that runs in a **pywebview desktop window** or as a **CLI script**.
-
-It connects to your existing Chrome/Edge browser via Chrome DevTools Protocol (CDP) and reads the job-card data that is already rendered on the page — without sending any requests to zhipin.com.
-
-**Different from Traditional Tools:**
-Traditional tools often rely on automated API requests to batch harvest data. In contrast, this tool is based on your real, physical browsing (you search, you login). The tool only reads the page you are currently viewing via local memory. You are in control; the tool is just your assistant.
-
----
-
-## Design Principles
-
-| Principle | What it means |
-|---|---|
-| **Local state reading only** | Reads data exclusively from the already rendered DOM |
-| **Reuse user session** | Relies on authentic, user-initiated login sessions in the browser |
-| **User-driven navigation** | Users handle key navigation (e.g., search); the tool assists with reading |
-| **Native environment** | Preserves the pristine state of the browser without intrusive core injections |
-| **Purely educational** | Focused on technical exploration with a minimalist architecture |
-
----
-
 ## Quick Start
 
 > **Don't want to install it yourself?** Copy the message below and paste it to an AI assistant on your computer (Claude / ChatGPT / etc.) — it'll walk you through the setup:
@@ -71,6 +48,29 @@ python run_gui.py
 ```powershell
 python main.py --new -b chrome -n 20
 ```
+
+---
+
+## What is this?
+
+YunSun is a lightweight tool that runs in a **pywebview desktop window** or as a **CLI script**.
+
+It connects to your existing Chrome/Edge browser via Chrome DevTools Protocol (CDP) and reads the job-card data that is already rendered on the page — without sending any requests to zhipin.com.
+
+**Different from Traditional Tools:**
+Traditional tools often rely on automated API requests to batch harvest data. In contrast, this tool is based on your real, physical browsing (you search, you login). The tool only reads the page you are currently viewing via local memory. You are in control; the tool is just your assistant.
+
+---
+
+## Design Principles
+
+| Principle | What it means |
+|---|---|
+| **Local state reading only** | Reads data exclusively from the already rendered DOM |
+| **Reuse user session** | Relies on authentic, user-initiated login sessions in the browser |
+| **User-driven navigation** | Users handle key navigation (e.g., search); the tool assists with reading |
+| **Native environment** | Preserves the pristine state of the browser without intrusive core injections |
+| **Purely educational** | Focused on technical exploration with a minimalist architecture |
 
 ---
 
