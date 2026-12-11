@@ -41,6 +41,17 @@ test('风控跳转：/website-login/error 同样报 login', () => {
   assert.deepEqual(result, { state: 'login', source: 'website_login' });
 });
 
+test('App 拦截页：oia.xiaohongshu.com 报 login / app_wall', () => {
+  // 实测：旧的 /website-login 现在被 302 到 oia.xiaohongshu.com/oia（下载 App 页，
+  // 无二维码）。早先漏判成 in 会跳过扫码直接搜索 → 必然 0 条。
+  const result = runProbe(PROBE, {
+    document: makeDocument(),
+    href: 'https://oia.xiaohongshu.com/oia',
+  });
+
+  assert.deepEqual(result, { state: 'login', source: 'app_wall' });
+});
+
 test('结构变了：非小红书页面报 unknown / not_xiaohongshu', () => {
   const result = runProbe(PROBE, {
     document: makeDocument(),

@@ -184,6 +184,13 @@ class TestXhsIdentity(unittest.TestCase):
                          "https://www.xiaohongshu.com/search_result?keyword=AI")
         self.assertIsNone(adapter.pick_target([{"type": "page", "url": "https://example.com"}]))
 
+    def test_login_url_points_to_explore_not_website_login(self):
+        # 2026-12 复测：旧的 /website-login 已被 302 到 oia.xiaohongshu.com/oia
+        #（下载 App 页，无二维码）。扫码入口现在就是 /explore（未登录自动弹扫码浮层）。
+        adapter = XhsAdapter()
+        self.assertEqual(adapter.login_url(), "https://www.xiaohongshu.com/explore")
+        self.assertNotIn("website-login", adapter.login_url())
+
     def test_search_url_has_keyword_and_type_51(self):
         adapter = XhsAdapter()
         url = adapter.search_url({"query": "AI 招聘"})

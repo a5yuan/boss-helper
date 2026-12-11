@@ -11,6 +11,12 @@
     if (url.includes('/website-login')) {
       return JSON.stringify({ state: 'login', source: 'website_login' });
     }
+    // App 拦截页（oia.xiaohongshu.com/oia，「下载 App / 在 App 内打开」）：
+    // 没有二维码、没有内容，是「需要登录但被 App 墙挡住」的状态，不是已登录。
+    // 早先漏判成 in，会跳过扫码直接去搜索 → 必然 0 条。只认 host 避免误伤笔记 URL。
+    if (url.includes('oia.xiaohongshu.com')) {
+      return JSON.stringify({ state: 'login', source: 'app_wall' });
+    }
     if (document.querySelector('.login-container')) {
       return JSON.stringify({ state: 'login', source: 'login_container' });
     }

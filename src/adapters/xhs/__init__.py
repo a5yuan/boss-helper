@@ -35,7 +35,11 @@ from src.xhs.extract import extract_note
 from src.xhs.recruit import classify
 
 HOME_URL = "https://www.xiaohongshu.com/explore"
-LOGIN_URL = "https://www.xiaohongshu.com/website-login"
+# 2026-12 复测：旧的 /website-login 已被小红书 302 到 oia.xiaohongshu.com/oia
+# ——「下载 App / 直接在 App 内打开」拦截页，**没有二维码**，用户会卡在那。
+# 现在真正的扫码入口就是首页 /explore：未登录时它会自己弹出微信/手机号扫码浮层。
+# 所以登录页直接指首页，不再用已废弃的 website-login。
+LOGIN_URL = "https://www.xiaohongshu.com/explore"
 SEARCH_BASE = "https://www.xiaohongshu.com/search_result"
 
 # 笔记没有薪资字段。空字符串会触发采集器的登录熔断（collector.py 的
