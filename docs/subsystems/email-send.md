@@ -55,7 +55,7 @@ P5 起多了一层 HTTP：`server/app.py` 的 `/api/email/*` 负责把采集岗�
   命中的岗位全部标状态。
 
 ```bash
-python -m src.email reply --to hr@pyra.io --kind interview --note "周三下午两点"
+python -m src.email reply --to hr@example.com --kind interview --note "周三下午两点"
 python -m src.email replies            # 列出已记录的回复
 ```
 

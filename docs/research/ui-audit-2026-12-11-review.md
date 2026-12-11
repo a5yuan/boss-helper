@@ -61,7 +61,7 @@ B4 备注：首次跑 smoke 时 `email-send-no-task` 为 FAIL，原因是我的�
 ### C2 “说了但没做 / 做了但没说”
 
 - **说了但没做**：webui 报告声称截图全部是假数据；实际 `docs/screenshots/review-xhs-*.png`
-  含真实招聘帖、公司名与邮箱 `hi@panoverse.com`，不是张三/演示公司。
+  含真实招聘帖、公司名与邮箱（已脱敏：`h***@***.com`），不是张三/演示公司。
 - **说了但没做**：smoke 报告只描述两套 `jobs_*.json` 夹具，没写 email-send 用例要求
   `contacts.email`；照文档造数据会让第 9 条误报 FAIL。
 - **做了但没说**：`webui/src/components/ResultTable/`（`ResultTable.vue` + `JobTable.vue`）
@@ -74,7 +74,7 @@ B4 备注：首次跑 smoke 时 `email-send-no-task` 为 FAIL，原因是我的�
 `docs/screenshots/review-xhs-mail-only.png` 实看包含：
 
 - 真实招聘帖标题与公司名（“杭州AI团队招人 | FDE技术 (Agent方向)”等）
-- 真实联系邮箱 `hi@panoverse.com`
+- 真实联系邮箱（已脱敏：`h***@***.com`）
 - 真实岗位描述与招聘者信息
 
 同批 `review-xhs-old-22.png`、`review-xhs-old-22-all.png` 也是同一批复核页截图。

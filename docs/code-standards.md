@@ -81,7 +81,10 @@ src/*  →  server.tracer（只在函数内延迟 import）
 ## 验证与提交
 
 - 已有最小单元测试（`tests/`，stdlib `unittest`）。改动前先跑：
-  `.venv/Scripts/python -m unittest discover -s tests -v`
+  `.venv/Scripts/python scripts/run_tests.py`（带 `-v` 看用例名）。
+  别用 `unittest discover -s tests`：中文路径下会报 `Start directory is not importable`，
+  而且 `test_update_api` 里的 `os._exit` 会把测试进程直接干掉——`run_tests.py` 这两件事都处理了
+  （见 `docs/adr/0019-lessons-become-guards.md`）。
 - 纯逻辑改动（薪资解析、查重、状态机、ID 规则）必须补测试；涉及浏览器 / CDP 的改动仍以可复现的手动步骤为准。
 - **JS 探针必须真执行**：`src/js/zhaopin_*.js` 由 `tests/js/*.test.mjs` 用 `node --test`
   在 DOM shim 里跑，`tests/test_js_probes.py` 再把结果并进 unittest。新增探针必须同时加测试
