@@ -21,7 +21,7 @@ block_cipher = None
 # ============================================================================
 APP_NAME = "云隼"
 APP_EXE_NAME = "云隼"
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 COMPANY = "YunSun"
 COPYRIGHT = "Internal Use Only"
 DESCRIPTION = "BOSS 直聘岗位信息整理与助手工具"

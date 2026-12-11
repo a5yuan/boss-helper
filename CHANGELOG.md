@@ -5,6 +5,42 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-11
+
+**主界面大改版：从「单页 + 平台标签」改成「左侧悬浮导航 + 分页」。** 功能拆成 5 个独立页，
+两个原本另开标签的原生 HTML 页（复核、统计）重写成 Vue 整页。
+
+### Added
+
+- **左侧悬浮导航栏**（ADR-0018）：窄图标条，鼠标悬停滑出文字标签（60→184px）。5 个入口 —— 操作 / 岗位 / 复核 / 分析统计 + 设置（沉底）
+- **5 个独立页面**：
+  - **操作页** = 运行配置 + 开始助手 + 实时日志（原主界面三件套）
+  - **岗位页** = 岗位列表（浏览 / 筛选 / 导出，复用 ResultTable）
+  - **复核页** = AI 打分 + 填招呼语 + 发邮件（原 `server/review.html` 917 行重写成 Vue）
+  - **分析统计页** = 投递量 / 成功率 / 热力图（原 `server/stats.html` 621 行重写成 Vue）
+  - **设置页** = 模型 / 简历 / 提示词 / 邮件四组（原 SettingsDialog 弹窗转整页，四组内容抽成共享组件）
+- **AI 一键安装指示**：README 快速开始顶部加一句「不想自己装？把这句话发给你的 AI 助手」，指到 Releases 页
+
+### Changed
+
+- **ControlBar 瘦身**：去掉 tab 切换、复核按钮、设置按钮（都移到左侧导航），只留运行控制
+- **平台标签（BOSS / 小红书）保留在顶部**：切平台 = 整页数据换一套，跟导航正交
+
+### Fixed
+
+- **小红书登录入口跳到「下载 App」拦截页**：旧 `LOGIN_URL = /website-login` 已被小红书 302 到 `oia.xiaohongshu.com/oia`（无二维码），用户卡在那没法扫码。改指 `/explore`（未登录时自动弹微信/手机号扫码浮层）；`xhs_login.js` 探针新增识别 oia 拦截页，不再误判成「已登录」跳过扫码导致采集 0 条
+- **config.yaml 被静默冲成只剩 start_params**：非原子写 + 并发读导致整段（ai/email/xhs）丢失，`auto_after_collect` 退回 off，自动填充流程整条不跑。改成原子写 + 解析失败拒绝覆盖
+- **一键发送邮件「点了没反应」**：openBatchPanel 给 `<h3>` 赋 textContent 把角标 span 一起删了，下一句 null 抛异常（异常在 promise 里，静默）。标题文字单独放叶子 span，加护栏测试
+- **`/api/results` 缺平台校验**：未知 platform 值会建目录、可目录穿越。加白名单校验（400），email-send 事件补 platform 字段
+- **岗位页切文件 / 切平台不刷新**：切文件传 site+date、watch 平台重载、sticky 表头
+- **图标白底 + 任务栏分组**：桌面快捷方式用白底 `yunsun-white.ico`；任务栏靠 AppUserModelID 分组（不再显示 Python 蟒蛇）；通知标题显示「云隼」不再是原始 ID
+- **相对 profile 目录解析成绝对路径**：Edge 不认相对 `--user-data-dir`，会退回默认 profile，调试端口起不来
+
+### Tests
+
+- 新增 PII 扫描护栏（截图/夹具不能带真实招聘者信息）、平台护栏、统一跑测试入口
+- 五页 CDP smoke（10 项）+ UI 接线护栏
+
 ## [0.3.0] - 2026-12-10
 
 **⚠️ 破坏性变更：改名 + 数据目录迁移。** 应用与仓库由「BOSS 直聘助手」改名为「云隼 / yunsun」。

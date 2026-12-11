@@ -1,3 +1,7 @@
+<p align="left">
+  <img src="assets/brand/icon-tile-128.png" width="96" alt="云隼 logo" />
+</p>
+
 # 云隼
 
 [English](README_EN.md) | 简体中文
@@ -8,6 +12,8 @@
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://python.org)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+
+![云隼 主界面：左侧导航 + 运行配置 + 实时日志](docs/screenshots/app-main.png)
 
 ---
 
@@ -52,6 +58,13 @@
 ---
 
 ## 快速开始
+
+> **不想自己装？** 把下面这句话整段复制，发给你电脑上的 AI 助手（豆包 / Claude / ChatGPT 等），它会带你装好：
+>
+> ```
+> 帮我安装这个 Windows 软件：https://github.com/a5yuan/yunsun/releases/latest
+> 下载 Release 里的 zip，解压后双击「云隼.exe」就能用。如果缺依赖，按 README 的「快速开始」装。
+> ```
 
 ### 桌面 GUI 模式
 

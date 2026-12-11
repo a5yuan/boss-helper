@@ -1,3 +1,7 @@
+<p align="left">
+  <img src="assets/brand/icon-tile-128.png" width="96" alt="YunSun logo" />
+</p>
+
 # YunSun
 
 [简体中文](README.md) | English
@@ -8,6 +12,8 @@
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://python.org)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+
+![YunSun main window: left nav + run config + live log](docs/screenshots/app-main.png)
 
 ---
 
@@ -35,6 +41,13 @@ Traditional tools often rely on automated API requests to batch harvest data. In
 ---
 
 ## Quick Start
+
+> **Don't want to install it yourself?** Copy the message below and paste it to an AI assistant on your computer (Claude / ChatGPT / etc.) — it'll walk you through the setup:
+>
+> ```
+> Help me install this Windows app: https://github.com/a5yuan/yunsun/releases/latest
+> Download the zip from the Release, extract it, and double-click "云隼.exe". If dependencies are missing, follow the "Quick Start" in the README.
+> ```
 
 ### Desktop GUI
 
