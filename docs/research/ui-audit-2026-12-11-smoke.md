@@ -37,6 +37,32 @@ $BOSS_DATA_DIR/output/xhs/jobs_2026-12-11_10-00-00.json    # 2 条
 $BOSS_DATA_DIR/output/xhs/jobs_2026-12-11_09-00-00.json    # 1 条
 ```
 
+### 夹具契约（必需字段）
+
+脚本只读夹具、不写夹具；下面任一字段缺失都会让检查失败，但那是夹具问题，
+不是产品 bug。要让 10 条检查全绿，夹具必须满足：
+
+- `$BOSS_DATA_DIR/output/{boss,xhs}` 下各有至少两个 `jobs_*.json`；
+  脚本按文件名倒序取最新与第二个文件。
+- 本报告使用的最新 boss 文件 3 条、最新 xhs 文件 2 条；第二个文件各 1 条。
+  数量只影响数量断言，换数据时要同步改预期。
+- 每条岗位都有唯一 `encrypt_job_id`，且 `platform` 与所在目录一致
+  （`boss` / `xhs`）。切平台、切文件和 `job_ids` 定位都依赖它。
+- **email-send 专用**：脚本取最新 xhs 文件的第一个岗位，该岗位必须有非空
+  `contacts.email`，例如：
+
+```json
+{
+  "encrypt_job_id": "xhs-job-1",
+  "platform": "xhs",
+  "contacts": {"email": "zhangsan@example.com"}
+}
+```
+
+缺 `contacts.email` 时后端会返回
+`{"ok":false,"error":"没有可发送的岗位"}`，`email-send-no-task` 会 FAIL。
+其余字段（title / company 等）只影响展示，不参与这条断言。
+
 起后端（worktree 没有 `.venv`，用主 checkout 的 Python）：
 
 ```powershell

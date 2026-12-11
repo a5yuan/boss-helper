@@ -16,6 +16,15 @@ FIXTURE_PATH = os.path.join(os.path.dirname(__file__), "fixtures", "zhaopin_posi
 JOB_ID = "CCL1480117890J40911564605"
 
 
+def _clear_boss_overrides(case: unittest.TestCase) -> None:
+    """配置默认路径断言必须在不带 BOSS_* 隔离变量时执行。"""
+    patcher = mock.patch.dict(os.environ)
+    patcher.start()
+    case.addCleanup(patcher.stop)
+    for name in ("BOSS_DATA_DIR", "BOSS_APPDATA_DIR"):
+        os.environ.pop(name, None)
+
+
 def load_fixture():
     with open(FIXTURE_PATH, encoding="utf-8") as f:
         return json.load(f)
@@ -255,6 +264,9 @@ class TestZhaopinUnsupportedApply(unittest.TestCase):
 
 
 class TestZhaopinConfigSection(unittest.TestCase):
+    def setUp(self):
+        _clear_boss_overrides(self)
+
     def test_platform_section_overrides_defaults(self):
         with tempfile.TemporaryDirectory() as tmp:
             out_dir = os.path.join(tmp, "zp-out")

@@ -23,6 +23,15 @@ def _fake_unprotect(blob: bytes) -> bytes:
     return blob[len(b"FAKE:"):][::-1]
 
 
+def _clear_boss_overrides(case: unittest.TestCase) -> None:
+    """路径回退用例断言默认目录，必须摘掉 AGENTS.md 的隔离变量。"""
+    patcher = mock.patch.dict(os.environ)
+    patcher.start()
+    case.addCleanup(patcher.stop)
+    for name in ("BOSS_DATA_DIR", "BOSS_APPDATA_DIR"):
+        os.environ.pop(name, None)
+
+
 class StoreCase(unittest.TestCase):
     """把 secrets.dat 指到临时目录，加解密换成可逆的假实现。"""
 
@@ -205,6 +214,9 @@ class TestSmtpSection(StoreCase):
 
 
 class TestSecretsPath(unittest.TestCase):
+    def setUp(self):
+        _clear_boss_overrides(self)
+
     def test_uses_appdata_when_present(self):
         with mock.patch.dict(os.environ, {"APPDATA": r"C:\Users\someone\AppData\Roaming"}):
             self.assertEqual(secrets_store.secrets_path(),
@@ -212,7 +224,8 @@ class TestSecretsPath(unittest.TestCase):
                                           "yunsun", "secrets.dat"))
 
     def test_falls_back_to_home_config_without_appdata(self):
-        env = {k: v for k, v in os.environ.items() if k != "APPDATA"}
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("APPDATA", "BOSS_DATA_DIR", "BOSS_APPDATA_DIR")}
         with mock.patch.dict(os.environ, env, clear=True):
             path = secrets_store.secrets_path()
         self.assertEqual(path, os.path.join(os.path.expanduser("~"), ".config",

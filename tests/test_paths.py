@@ -9,7 +9,24 @@ from src import app_paths, config
 from src.config import PROJECT_DIR, get_config
 
 
+def _clear_boss_overrides(case: unittest.TestCase) -> None:
+    """这些用例断言的是「没有隔离变量时」的默认路径。
+
+    AGENTS.md 要求跑验证时设置 ``BOSS_DATA_DIR`` / ``BOSS_APPDATA_DIR``；
+    若直接继承进来，默认路径会变成隔离目录。用 patch.dict 复制一份环境，
+    用例内删掉两个覆盖，结束后原样还原，不污染同一进程里的其他测试。
+    """
+    patcher = mock.patch.dict(os.environ)
+    patcher.start()
+    case.addCleanup(patcher.stop)
+    for name in ("BOSS_DATA_DIR", "BOSS_APPDATA_DIR"):
+        os.environ.pop(name, None)
+
+
 class TestPlatformPaths(unittest.TestCase):
+    def setUp(self):
+        _clear_boss_overrides(self)
+
     def test_boss_keeps_legacy_profile_and_port(self):
         cfg = get_config("edge", platform="boss")
         self.assertEqual(cfg["profile_dir"],
@@ -72,6 +89,7 @@ class TestFrozenPaths(unittest.TestCase):
     """打包模式：配置 / 输出 / profile / 城市缓存全部搬出 exe 目录。"""
 
     def setUp(self):
+        _clear_boss_overrides(self)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.appdata = self.tmp.name
@@ -115,6 +133,7 @@ class TestLegacyMigration(unittest.TestCase):
     """打包模式首次启动：拷 config.yaml / output，profile 只提示不拷。"""
 
     def setUp(self):
+        _clear_boss_overrides(self)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.exe = os.path.join(self.tmp.name, "exe")
@@ -177,6 +196,7 @@ class TestLegacyAppDirMigration(unittest.TestCase):
     """改名 BOSS-Helper → 云隼：旧 ``%APPDATA%`` 目录要拷进新目录，且旧目录不能动。"""
 
     def setUp(self):
+        _clear_boss_overrides(self)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.roaming = os.path.join(self.tmp.name, "roaming")
