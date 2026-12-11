@@ -5,15 +5,6 @@ import { useLocalStorage } from "@/composables/useLocalStorage";
 import StatusDot from "@/components/StatusDot.vue";
 import { tabVisual } from "@/utils/platformTabs";
 
-defineProps<{
-  tab: "logs" | "results";
-}>();
-
-const emit = defineEmits<{
-  (e: "update:tab", v: "logs" | "results"): void;
-  (e: "open-settings"): void;
-}>();
-
 const engine = useEngine();
 
 const statsCollapsed = useLocalStorage<boolean>(
@@ -50,51 +41,11 @@ const metrics = [
   { k: "vue_hit", label: "Vue直读", cls: "text-fg" },
 ];
 
-function openReview() {
-  const w = window as any;
-  if (w.pywebview?.api?.open_review) {
-    w.pywebview.api.open_review();
-  } else {
-    window.open("/review", "_blank");
-  }
-}
 </script>
 
 <template>
-  <div id="control-bar-main" class="card py-2.5 px-4 relative overflow-hidden">
+  <div id="control-bar-main" class="card py-2.5 px-4 relative overflow-hidden shrink-0">
     <div class="flex items-center gap-3 flex-wrap sm:flex-nowrap">
-      <!-- 视图切换 / 复核：同一凹槽里的分段控件，选中的凸起成白块 -->
-      <div
-        id="tab-bar"
-        class="flex gap-0.5 bg-bg-raised border border-bg-border rounded-lg p-0.5 shrink-0"
-      >
-        <button
-          type="button"
-          class="px-3 py-1 rounded-md text-xs transition-colors"
-          :class="tab === 'logs' ? 'bg-bg-panel text-fg font-medium shadow-sm' : 'text-fg-muted hover:text-fg'"
-          @click="emit('update:tab', 'logs')"
-        >
-          实时日志
-        </button>
-        <button
-          type="button"
-          class="px-3 py-1 rounded-md text-xs transition-colors"
-          :class="tab === 'results' ? 'bg-bg-panel text-fg font-medium shadow-sm' : 'text-fg-muted hover:text-fg'"
-          @click="emit('update:tab', 'results'); engine.loadResults()"
-        >
-          岗位列表
-        </button>
-        <!-- 复核队列是动作不是视图：放同一凹槽里，但永远不显示“选中” -->
-        <button
-          type="button"
-          class="px-3 py-1 rounded-md text-xs transition-colors text-fg-muted hover:text-fg"
-          title="在系统浏览器中打开复核队列"
-          @click="openReview"
-        >
-          复核队列 ↗
-        </button>
-      </div>
-
       <div class="flex-1 min-w-0"></div>
 
       <!-- 运行状态与进度文字：状态不是视图，放右侧跟状态点并排 -->
@@ -118,33 +69,6 @@ function openReview() {
           >· 重连中</span
         >
       </div>
-
-      <!-- 设置（目前只装 AI 模型一组，见 ADR-0006） -->
-      <button
-        type="button"
-        class="w-7 h-7 rounded-full flex items-center justify-center transition-fast bg-white/5 hover:bg-white/10 text-fg-muted hover:text-fg shrink-0"
-        title="设置"
-        aria-label="设置"
-        @click="emit('open-settings')"
-      >
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          width="15"
-          height="15"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <circle cx="12" cy="12" r="3" />
-          <path
-            d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"
-          />
-        </svg>
-      </button>
 
       <!-- 展开统计按钮 -->
       <button

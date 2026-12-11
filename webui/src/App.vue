@@ -3,12 +3,14 @@ import { computed, ref, onMounted, onBeforeUnmount } from "vue";
 import { useEngine } from "@/stores/engine";
 import { useTheme } from "@/ui/theme";
 import { api, type AiConfig } from "@/api";
-import ConfigPanel from "@/components/ConfigPanel.vue";
-import CollapsedConfigPanel from "@/components/CollapsedConfigPanel.vue";
-import ControlBar from "@/components/ControlBar.vue";
+import { useNav } from "@/composables/useNav";
+import NavRail from "@/components/NavRail.vue";
+import OperationPage from "@/pages/OperationPage.vue";
+import JobsPage from "@/pages/JobsPage.vue";
+import ReviewPage from "@/pages/ReviewPage.vue";
+import StatsPage from "@/pages/StatsPage.vue";
+import SettingsPage from "@/pages/SettingsPage.vue";
 import TaskTabs from "@/components/TaskTabs.vue";
-import LogConsole from "@/components/LogConsole.vue";
-import ResultTable from "@/components/ResultTable";
 import ActionDialog from "@/components/ActionDialog.vue";
 import OnboardingTour from "@/components/OnboardingTour.vue";
 import SettingsDialog from "@/components/SettingsDialog.vue";
@@ -20,6 +22,7 @@ import UpdateNotice from "@/components/UpdateNotice.vue";
 import yunsunIcon from "@/assets/yunsun-icon.png";
 
 const engine = useEngine();
+const { activePage, setPage } = useNav();
 
 // 标题跟着平台变：切到小红书就不该还写着「BOSS 直聘助手」
 const currentPlatformName = computed(() => {
@@ -27,13 +30,10 @@ const currentPlatformName = computed(() => {
   return p?.display_name || "";
 });
 const { mode, toggle } = useTheme();
-const tab = ref<"logs" | "results">("logs");
 const showTour = ref(false);
-// 设置弹窗由顶栏齿轮 / ControlBar 打开；状态放这里，弹窗自己是纯受控的
+// 设置弹窗：首次向导 / AI 提示条的「去配置」仍走弹窗；导航里的「设置」是整页
 const showSettings = ref(false);
-// 打开设置时停在哪一组：首次向导的「去配置/去添加」要直达
 const settingsTab = ref<"model" | "resume" | "prompt">("model");
-// 首次向导：只在没走完过、且环境确实缺东西时出现（见 onMounted）
 const showWizard = ref(false);
 
 function openSettingsAt(tab: "model" | "resume" | "prompt" = "model") {
@@ -79,69 +79,17 @@ function onKeydown(e: KeyboardEvent) {
   }
 }
 
-// 投递统计是独立页（跟 /review 一样由 FastAPI 直接吐 HTML），新开标签过去
-function openStats() {
-  window.open("/stats", "_blank", "noopener");
+/** 导览里「去岗位列表」这类跳转：把旧 tab 事件映射到新页面（ADR-0018） */
+function onTourTab(t: "logs" | "results") {
+  setPage(t === "results" ? "jobs" : "operation");
 }
-
-// 是否折叠配置面板
-const configCollapsed = ref(false);
-
-// 左侧面板宽度（像素），由展开时的默认比例初始化
-const leftPanelWidth = ref(0);
-
-// 拖拽状态（模块级 ref，避免闭包问题）
-let isDragging = false;
-let dragStartX = 0;
-let dragStartWidth = 0;
-
-const onDragStart = (e: MouseEvent) => {
-  isDragging = true;
-  dragStartX = e.clientX;
-  dragStartWidth = leftPanelWidth.value;
-  document.addEventListener("mousemove", onDragMove);
-  document.addEventListener("mouseup", onDragEnd);
-};
-
-const onDragMove = (e: MouseEvent) => {
-  if (!isDragging) return;
-  const container = document.getElementById("main-split-container");
-  if (!container) return;
-  const containerWidth = container.offsetWidth;
-  const delta = e.clientX - dragStartX;
-  const newWidth = dragStartWidth + delta;
-  const minPx = Math.round(containerWidth * 0.10);
-  const maxPx = Math.round(containerWidth * 0.50);
-  leftPanelWidth.value = Math.max(minPx, Math.min(maxPx, newWidth));
-};
-
-const onDragEnd = () => {
-  isDragging = false;
-  document.removeEventListener("mousemove", onDragMove);
-  document.removeEventListener("mouseup", onDragEnd);
-};
-
-const getDefaultWidthPx = () => {
-  const w = window.innerWidth;
-  const pct = w < 1024 ? 38 : w < 1280 ? 32 : 28;
-  return Math.round((window.document.getElementById("main-split-container")?.offsetWidth ?? window.innerWidth) * pct / 100);
-};
-
-const onCollapse = () => {
-  configCollapsed.value = true;
-};
-
-const onExpand = () => {
-  configCollapsed.value = false;
-};
 
 onMounted(async () => {
   await engine.loadConfig();
   await engine.loadPlatforms();
   engine.connectWs();
   void refreshAiSource();
-  leftPanelWidth.value = getDefaultWidthPx();
-  
+
   // 首次启动：先检查「能不能开始」（浏览器/简历/模型），再讲界面怎么用。
   // 环境齐全的老用户直接进导览，不重复打扰。
   const completed = localStorage.getItem("boss-helper:onboarding-completed");
@@ -158,7 +106,10 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="h-screen flex flex-col">
-    <header v-if="!engine.isFullscreen" class="flex items-center gap-3 px-6 py-3.5 border-b border-bg-border bg-bg-panel">
+    <header
+      v-if="!engine.isFullscreen"
+      class="flex items-center gap-3 px-6 py-3.5 border-b border-bg-border bg-bg-panel shrink-0"
+    >
       <img
         :src="yunsunIcon"
         alt="云隼"
@@ -193,53 +144,6 @@ onBeforeUnmount(() => {
           <circle cx="12" cy="12" r="10" />
           <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
           <line x1="12" y1="17" x2="12.01" y2="17" />
-        </svg>
-      </button>
-      <!-- 顶栏统一：胶囊（统计/主题）、26×26 方形图标（设置）、不可点的状态胶囊（连接） -->
-      <button
-        class="flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-full border border-bg-border text-fg-muted hover:text-fg hover:bg-bg-raised transition-colors shrink-0"
-        title="投递统计：按时间看投递量、成功率和热力图"
-        @click="openStats"
-      >
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          width="13"
-          height="13"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <circle cx="12" cy="12" r="9" />
-          <path d="M12 7v5l3 2" />
-        </svg>
-        <span>投递统计</span>
-      </button>
-      <button
-        class="w-[26px] h-[26px] rounded-md border border-bg-border text-fg-muted hover:text-fg hover:bg-bg-raised transition-colors flex items-center justify-center shrink-0"
-        title="设置"
-        aria-label="设置"
-        @click="openSettingsAt('model')"
-      >
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          width="14"
-          height="14"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <circle cx="12" cy="12" r="3" />
-          <path
-            d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"
-          />
         </svg>
       </button>
       <button
@@ -314,41 +218,22 @@ onBeforeUnmount(() => {
     <!-- 有新版本才出现；查不到 / 失败时组件自己安静地不渲染 -->
     <UpdateNotice v-if="!engine.isFullscreen" />
 
-    <main class="flex-1 min-h-0 overflow-hidden">
-      <div id="main-split-container" class="flex h-full w-full">
-        <!-- 左侧配置面板 -->
-        <div
-          v-if="!engine.isFullscreen"
-          :style="{ flex: `0 0 ${configCollapsed ? '4%' : leftPanelWidth + 'px'}` }"
-          class="flex flex-col overflow-hidden pl-4 py-4"
-        >
-          <ConfigPanel v-show="!configCollapsed" class="h-full" @collapse="onCollapse" />
-          <CollapsedConfigPanel v-show="configCollapsed" class="h-full" @expand="onExpand" />
+    <main class="flex-1 min-h-0 overflow-hidden flex">
+      <!-- 左侧悬浮导航栏（ADR-0018） -->
+      <NavRail v-if="!engine.isFullscreen" />
+
+      <!-- 内容区：平台标签 + 当前页 -->
+      <div class="flex-1 flex flex-col min-w-0 overflow-hidden">
+        <div v-if="!engine.isFullscreen && activePage !== 'settings'" class="px-4 pt-3 shrink-0">
+          <TaskTabs />
         </div>
-
-        <!-- 拖拽手柄（仅展开且非全屏时显示） -->
-        <div
-          v-if="!configCollapsed && !engine.isFullscreen"
-          class="group relative flex w-2 items-center justify-center hover:bg-brand/10 transition-colors cursor-col-resize"
-          @mousedown.prevent="onDragStart"
-        >
-          <div class="flex h-10 w-1 rounded-full bg-border group-hover:bg-brand/50 transition-colors" />
-        </div>
-
-        <!-- 右侧主内容区 -->
-        <div class="flex flex-1 flex-col overflow-hidden min-w-0">
-          <section
-            class="flex flex-col min-w-0 overflow-hidden flex-1 min-h-0"
-            :class="engine.isFullscreen ? 'p-1.5 gap-0' : 'p-4 gap-4'"
-          >
-            <TaskTabs v-if="!engine.isFullscreen" />
-            <ControlBar v-if="!engine.isFullscreen" v-model:tab="tab" @open-settings="showSettings = true" />
-
-            <div class="flex-1 min-h-0 flex flex-col">
-              <LogConsole v-show="tab === 'logs'" />
-              <ResultTable v-show="tab === 'results'" />
-            </div>
-          </section>
+        <div class="flex-1 min-h-0 overflow-hidden">
+          <!-- 用 v-show 保活：日志/结果/配置状态切页不丢，导览也能定位到元素 -->
+          <OperationPage v-show="activePage === 'operation'" />
+          <JobsPage v-show="activePage === 'jobs'" />
+          <ReviewPage v-show="activePage === 'review'" />
+          <StatsPage v-show="activePage === 'stats'" />
+          <SettingsPage v-show="activePage === 'settings'" />
         </div>
       </div>
     </main>
@@ -365,6 +250,6 @@ onBeforeUnmount(() => {
       :initial-tab="settingsTab"
       @saved="refreshAiSource"
     />
-    <OnboardingTour v-model="showTour" @update:tab="tab = $event" />
+    <OnboardingTour v-model="showTour" @update:tab="onTourTab" />
   </div>
 </template>
