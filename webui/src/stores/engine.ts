@@ -957,8 +957,16 @@ export const useEngine = defineStore("engine", {
 
     /** 事件按 task_id 路由，绝不写进「当前任务」。 */
     handleEvent(ev: any) {
+      // 邮件批量发送的进度事件也带 task_id，但**不是采集任务**：没有 platform、
+      // 没有 running 状态，也不会自己结束。以前按 task_id 一律 ensureTask，
+      // 结果是每批邮件多出一个永不 running 的幽灵任务：任务数 >1 会把 multiTask
+      // 翻成 true（日志 scope 跟着变），标签栏也会多一格点不动的空任务。
+      if (ev.type === "email-send") return;
       const taskId: string = ev.task_id || this.activeTaskId || "";
       if (!taskId) return;
+      // 没有 platform 的事件不是采集事件（采集事件一定带 platform，见
+      // server/session.py:211），别为它造任务。
+      if (!this.tasks[taskId] && !ev.platform) return;
       const task = this.tasks[taskId]
         ?? this.ensureTask(taskId, ev.platform || this.params.site);
 
