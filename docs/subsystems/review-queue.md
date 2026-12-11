@@ -2,11 +2,13 @@
 
 ## 职责
 
-把采集结果变成可逐条处理的队列：`server/review.html`（`/review`）+ `src/tracking.py`（状态库）+ `server/app.py` 的 `/api/tracking`、`/api/focus`、`/api/greet`。
+把采集结果变成可逐条处理的队列：Vue 复核页（`webui/src/pages/ReviewPage.vue`）+ `src/tracking.py`（状态库）+ `server/app.py` 的 `/api/tracking`、`/api/focus`、`/api/greet`、`/api/email/*`。
 
-不负责采集；它只读 `jobs_*.json`，并在浏览器里定位 / 填招呼语。
+不负责采集；它只读 `jobs_*.json`，并在浏览器里定位 / 填招呼语；邮件通道（小红书）走预览与发送，闸门规则见 `docs/subsystems/email-send.md`。
 
-入口：桌面端顶部「复核队列」按钮通过 `_PickApi.open_review` 在系统浏览器打开；浏览器/开发模式下也可直接访问 `/review`（Vite dev 已代理）。页面顶部可切换历史采集文件。
+入口：桌面端左侧导航「复核」页（`useNav` 切页，页面常驻）。`server/review.html` 是旧独立版，仍保留在 `/review` 供对照，验收后删除。页面顶部可切换历史采集文件。
+
+页面按平台 `delivery_channel` 切动作：`chat`（BOSS）显示「批量填 / 定位并沟通 / 填招呼语」，`email`（小红书）显示「一键发送邮件 N」和「邮件预览」，不出现站内沟通动作。
 
 ## 不变量
 
@@ -23,7 +25,12 @@
 ## 依赖方向
 
 ```
-server/review.html → /api/results, /api/tracking, /api/focus, /api/greet
+webui/src/pages/ReviewPage.vue
+  → webui/src/utils/reviewApi.ts
+  → /api/results, /api/tracking, /api/focus, /api/greet,
+    /api/ai/plan, /api/ai/screen, /api/ai/fill, /api/ai/greeting,
+    /api/email/preview, /api/email/send, /api/email/status, /api/email/settings
+server/review.html → 同一批接口（旧版，待删除）
 server/app.py → src.runtime, src.tracking, src.core.browser, src.utils.browser_behavior, src.config
 src.tracking → src.config（延迟 import）
 ```
@@ -34,7 +41,10 @@ src.tracking → src.config（延迟 import）
 
 | 文件 | 作用 |
 |---|---|
-| `server/review.html` | 独立复核页：筛选、快捷键、详情、动作 |
+| `webui/src/pages/ReviewPage.vue` | 复核页：筛选、快捷键、详情、动作、AI、邮件发送 |
+| `webui/src/pages/review/` | 列表 / 详情子组件与 `helpers.ts`（纯逻辑，对齐旧页） |
+| `webui/src/utils/reviewApi.ts` | 复核页接口封装与类型 |
+| `server/review.html` | 旧独立复核页（仍可用，验收后删除） |
 | `src/tracking.py` | `Tracker`：读 / 写 `tracking.json` |
 | `server/app.py` | `track_key`、`_job_files`、`_find_job`、`_with_browser`、`/api/focus`、`/api/greet` |
 | `src/adapters/boss.py` | `click_card`：Vue 点击优先，DOM 兜底（`/api/focus` 调用） |
@@ -61,7 +71,7 @@ src.tracking → src.config（延迟 import）
 ## 测试方式
 
 1. 跑一次采集，确认 `output/jobs_*.json` 有 `encrypt_job_id`。
-2. 打开 `http://127.0.0.1:8848/review`，或点桌面端「复核队列」。
+2. 打开桌面端，点左侧导航「复核」；旧版对照页仍在 `http://127.0.0.1:8848/review`。
 3. 用顶部文件下拉切换历史文件，确认列表和统计随之变化。
 4. 依次按 `A` / `L` / `S`，刷新页面确认状态仍在。
 5. 按 `Enter`：卡片在页面上应点击并切前台；不在页面上应打开详情页；两种情况都应继续点「立即沟通」并打开聊天窗。
