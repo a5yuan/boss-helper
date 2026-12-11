@@ -71,11 +71,11 @@ rm docs/__pii_probe.md
    中文路径下会失败，且 `test_update_api` 的 `os._exit` 会杀掉进程）
 4. 提交说明写清：新增了哪条护栏、对应哪个坑
 
-## 本项目的现成护栏
+## 现有哪些护栏，去哪看
 
-| 坑 | 护栏 |
-|---|---|
-| 公开文档出现真实邮箱 | `tests/test_no_real_pii.py` + `tests/pii_allowlist.txt` |
-| `/api/results` 未知平台建垃圾目录 / 目录穿越 | `tests/test_results_platform_guard.py` |
-| 切文件当平台、切平台不重载、email-send 造任务、引导切错页 | `tests/test_ui_wiring_guards.py` |
-| 跑测试的两个陷阱 | `scripts/run_tests.py` |
+**不在这里维护清单**——护栏会增删，抄一份到 skill 里必然过期。查两个地方：
+
+- `LESSONS.md` 顶部的「护栏总表」：坑 → 护栏文件 → `【护栏】/【人工】`（本机，gitignored）
+- `docs/adr/0019-lessons-become-guards.md`：已落地的护栏和它们的判据（进仓库）
+
+新增护栏时改这两处，别改这个 skill。
